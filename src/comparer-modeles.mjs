@@ -195,7 +195,9 @@ async function main() {
     const [pe, ps] = TARIFS[r.modele] ?? [0, 0];
     const usd = (entree * pe + sortie * ps) / 1e6;
     bilan.push({ entree, sortie, usd, signalees, fiches: ok.length, secondes: (Date.now() - t0) / 1000 });
-    res.forEach((x) => { const a = articles.find((y) => y.id === x.article.id); (a.resultats ??= [])[i] = x; });
+    // Sans la référence à l'article : elle bouclerait (article → résultats → article)
+    // et rendrait la sauvegarde JSON impossible.
+    res.forEach(({ article, ...x }) => { (articles.find((y) => y.id === article.id).resultats ??= [])[i] = x; });
     console.log(`${ok.length}/${articles.length} fiches · ${entree} + ${sortie} tokens · ${euros(usd)} · ${signalees} signalée(s)`);
   }
 
