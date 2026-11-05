@@ -258,6 +258,7 @@ async function main() {
   }
   console.log(sonde.enPanne ? '\n  ! Europe PMC ne répond pas : la veille passe par PubMed.\n'
     : sonde.enRetard ? '\n  ! Europe PMC est en retard : la veille passe par PubMed.\n'
+    : sonde.pubmed === null ? '\n  ! PubMed ne répond pas : la veille passe par Europe PMC, sans relais possible.\n'
     : '\n  ✓ Europe PMC suit PubMed : la veille passe par Europe PMC.\n');
 
   // ---------------------------------------------------------------- verdict
