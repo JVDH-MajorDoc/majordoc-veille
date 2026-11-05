@@ -79,6 +79,20 @@ export function detecterChute(journal, hist) {
 }
 
 /**
+ * Une source perdue le matin : faut-il attendre la reprise de l'heure suivante ?
+ *
+ * Le 05/11/2026, la « veille large » a échoué seule : la veille aurait paru avec
+ * 71 articles au lieu de 1 660. Avant midi, il reste des tentatives (cf. Restart=
+ * dans majordoc.service) et rien n'a encore été dépensé : mieux vaut réessayer.
+ * Passé cette heure, on publie ce qu'on a et on prévient.
+ */
+export const HEURE_LIMITE_REPRISE = 12;
+
+export function faireUneReprise(enPanne, maintenant = new Date()) {
+  return enPanne.length > 0 && maintenant.getHours() < HEURE_LIMITE_REPRISE;
+}
+
+/**
  * Fenêtre de récolte à utiliser aujourd'hui. Si les dernières journées étaient
  * des chutes, elle remonte jusqu'au lendemain de la dernière journée normale
  * (bornée) ; sinon, la fenêtre configurée.

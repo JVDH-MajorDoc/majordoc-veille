@@ -150,6 +150,19 @@ if [ -f /etc/systemd/system/majordoc.service ] && ! cmp -s "$CIBLE/deploy/majord
   systemctl daemon-reload && echo "     Unité majordoc.service mise à jour."
 fi
 
+# Le service des avis et la sauvegarde s'installent d'eux-mêmes s'ils manquent.
+if [ -d /etc/systemd/system ]; then
+  for u in majordoc-avis.service majordoc-sauvegarde.service majordoc-sauvegarde.timer; do
+    cmp -s "$CIBLE/deploy/$u" "/etc/systemd/system/$u" || cp "$CIBLE/deploy/$u" /etc/systemd/system/
+  done
+  systemctl daemon-reload
+  systemctl enable --now majordoc-sauvegarde.timer >/dev/null 2>&1 || echo "     Sauvegarde non activée : systemctl enable --now majordoc-sauvegarde.timer"
+  systemctl enable majordoc-avis.service >/dev/null 2>&1 || true
+  systemctl restart majordoc-avis.service 2>/dev/null || echo "     Service des avis non démarré : journalctl -u majordoc-avis.service"
+  [ ! -d /etc/nginx ] || grep -qs 'api/avis' /etc/nginx/sites-available/majordoc \
+    || echo "     nginx : ajouter le bloc location /api/avis (deploy/nginx-majordoc.conf), sinon les boutons d'avis échouent."
+fi
+
 dire "5/6  Contrôles"
 cd "$CIBLE"
 

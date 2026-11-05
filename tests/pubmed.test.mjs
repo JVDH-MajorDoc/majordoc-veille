@@ -149,6 +149,22 @@ test('une source bascule sur l’autre base quand la première échoue', async (
   assert.equal(appele, false);
 });
 
+test('les balises échappées d’Europe PMC ne s’affichent pas dans les titres', async (t) => {
+  const brut = {
+    pmid: '1', title: 'Effect of &lt;i&gt;Tripterygium&lt;/i&gt; on CD4<sup>+</sup> cells.', authorString: 'A B',
+    abstractText: `Patients with &lt;b&gt;diabetes&lt;/b&gt; improved. ${'x'.repeat(130)}`, pubTypeList: { pubType: [] },
+  };
+  fauxReseau(t, {
+    epmc: () => ({ ok: true, status: 200, json: async () => ({ hitCount: 1, resultList: { result: [brut] } }) }),
+    esearch: () => ({ esearchresult: { count: '10000' } }),
+  });
+  const { articles } = await recolter(
+    { champ_date: 'FIRST_IDATE', sources: [{ id: 's', label: 'S', query: 'TITLE_ABS:diabet*' }] }, { verbose: false },
+  );
+  assert.equal(articles[0].titre, 'Effect of Tripterygium on CD4 + cells');
+  assert.match(articles[0].resume, /^Patients with diabetes improved\./);
+});
+
 test('Europe PMC en 503 : la récolte passe par PubMed, la journée n’est pas perdue', async (t) => {
   fauxReseau(t, {
     epmc: epmc503,

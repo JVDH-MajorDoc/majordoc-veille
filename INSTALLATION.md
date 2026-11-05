@@ -410,11 +410,21 @@ Une fois installé, il n'y a normalement rien à faire. Les commandes utiles, au
 | Regénérer avec une fenêtre large | `sudo -u majordoc node src/run.mjs --jours 10` |
 | Oublier les recommandations déjà vues | `sudo -u majordoc node src/run.mjs --oublier` |
 | Tester les sources sans dépenser | `sudo -u majordoc node src/run.mjs --dry-run` |
+| Voir ce que le tri garderait (quelques centimes) | `sudo -u majordoc node src/run.mjs --dry-run --tri` |
+| Vérifier Europe PMC et PubMed | `sudo -u majordoc node src/diagnostic.mjs` |
+| Lire les avis des médecins | `cat /opt/majordoc/data/avis.jsonl` |
+| Restaurer une sauvegarde | `tar -xzf /var/backups/majordoc/majordoc-AAAA-MM-JJ.tar.gz -C /opt/majordoc` |
 | Re-vérifier les flux français | `sudo -u majordoc node src/decouvrir.mjs` |
 | Suspendre la veille | `systemctl disable --now majordoc.timer` |
 
+**Sauvegardes.** Chaque nuit, `deploy/sauvegarde.sh` copie les journées publiées, la
+mémoire de la veille, les avis et `config.json` dans `/var/backups/majordoc`, sur 30
+jours. Ces copies restent sur le disque du conteneur : elles protègent d'une mise à
+jour ratée, pas de la perte du disque. Pour cela, programmez aussi une sauvegarde du
+conteneur dans Proxmox.
+
 **Coût.** Le pied de page du board affiche le nombre de tokens de chaque exécution.
-Comptez 20 000 à 30 000 tokens par jour, soit de l'ordre de 2 à 5 € par mois. La
+Comptez 40 000 à 100 000 tokens par jour selon le nombre d'articles lus en entier, soit de l'ordre de 5 à 15 € par mois. La
 consommation réelle se suit sur https://console.anthropic.com → *Usage*.
 
 **Les journées passées.** Chaque matin écrit un fichier d'environ 25 Ko dans
@@ -532,10 +542,11 @@ la veille le détecte et interroge PubMed en direct : le journal affiche « Euro
 PMC en retard » ou « Europe PMC ne répond pas », le pied du board « via PubMed »,
 et le bandeau n'apparaît pas puisque rien ne manque.
 
-**« Les 4 sources internationales sont toutes en erreur »**
-Europe PMC et PubMed ont échoué tous les deux : le board n'est pas republié, et
-le service retente toutes les heures, six fois au plus. L'alerte de panne ne part
-qu'après le dernier essai, vers 13 h. Une fois ces essais épuisés, une relance à
+**« Les 4 sources internationales sont toutes en erreur » ou « source(s) en erreur »**
+Europe PMC et PubMed ont échoué tous les deux pour au moins une source. Le service
+retente toutes les heures, six fois au plus. Passé midi, si une partie des sources
+répond, la veille paraît avec ce qu'elle a et une alerte le signale ; si aucune ne
+répond, l'alerte de panne part après le dernier essai, vers 13 h. Une fois ces essais épuisés, une relance à
 la main demande d'abord de remettre le compteur à zéro :
 `systemctl reset-failed majordoc.service && systemctl start majordoc.service`.
 

@@ -133,8 +133,7 @@
   </p>
   <div class="prefs-liste" id="prefs-liste"></div>
 
-  <h3 class="prefs-section">Lecture vocale</h3>
-  <div class="prefs-voix" id="prefs-voix"></div>
+  <div class="prefs-voix" id="prefs-voix" hidden></div>
 
   <p class="prefs-note">
     Ces réglages sont propres à ce navigateur : à refaire une fois sur chaque
@@ -153,7 +152,7 @@
   </p>
   <p style="color: var(--ink-2); margin: 14px 0 0; font-size: 14px;">
     Le bouton à curseurs, en haut, ouvre <b>Mes réglages</b> (thème clair ou sombre,
-    lecture vocale, et <b>Mes thèmes</b>) : chacun y règle son ordre de
+    et <b>Mes thèmes</b>) : chacun y règle son ordre de
     lecture — les thèmes suivis de près en tête, ceux qui ne relèvent pas de sa pratique
     en retrait. Le <b>signet</b> sous chaque fiche la range dans <b>Mis de côté</b>, dans la colonne de gauche.
     Son contenu y est recopié : elle reste lisible même quand sa journée s'éloigne.
@@ -182,12 +181,18 @@
     Sous le titre, la mention en petites capitales à côté du nom de la revue
     (<b>revue de référence</b>, <b>majeure</b>, <b>de spécialité</b>, <b>à large spectre</b>)
     indique la place que le cabinet a donnée à cette revue dans son barème de tri ;
-    l'infobulle en donne le poids exact. Le bouton <b>Écouter</b> fait lire la fiche
-    à voix haute par le navigateur — utile entre deux consultations, ou en voiture ;
-    <b>Partager</b> l'envoie à une consœur (Messages, WhatsApp, Mail).
+    l'infobulle en donne le poids exact. <b>Partager</b> envoie la fiche à une consœur
+    (Messages, WhatsApp, Mail). <b>Utile</b> et <b>Hors sujet</b> servent à affiner le tri :
+    l'avis est anonyme, et les veilles suivantes en tiennent compte.
+  </p>
+  <p style="color: var(--ink-2); margin: 14px 0 0; font-size: 14px;">
+    Chaque matin, un premier tri écarte ce qui ne mérite pas votre temps : le nombre
+    de fiches varie donc selon ce qui a paru. Le lundi, la veille s'ouvre sur les
+    lectures à retenir de la semaine écoulée.
   </p>
   <p style="color: var(--ink-3); font-size: 12.5px; margin-top: 18px;">
-    Les fiches sont rédigées à partir des résumés publiés. Elles servent à décider quoi lire —
+    Les fiches sont rédigées à partir des résumés publiés, ou de l'article entier
+    quand il est en accès libre (mention « Article lu en entier »). Elles servent à décider quoi lire —
     elles ne remplacent pas l'article et n'engagent aucune décision clinique.
   </p>
   <button class="ctrl fermer" id="aide-fermer">Fermer</button>

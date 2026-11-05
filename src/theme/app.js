@@ -35,6 +35,14 @@
 
   var lus = new Set(LS.lire('md.lus', []));
 
+  /**
+   * L'avis du médecin sur une fiche : il nourrit le tri des jours suivants
+   * (cf. src/avis.mjs). Sans serveur derrière — fichier autonome ouvert en
+   * local —, les boutons n'apparaissent pas.
+   */
+  var avisDonnes = LS.lire('md.avis', {});
+  var AVIS_POSSIBLE = /^https?:$/.test(location.protocol) && !!window.fetch;
+
   // Les gardés sont mémorisés avec leur contenu, pas seulement leur identifiant :
   // une journée finit par sortir du sélecteur, et un article mis de côté doit rester
   // lisible des mois plus tard sans dépendre du fichier d'archive.
@@ -229,7 +237,7 @@
     var j = etat.jour, e = j.edito || {};
     $('#specialite').textContent = j.specialite || '';
 
-    $('#peremption').innerHTML = bandeauFraicheur(j) + bandeauAnomalie(j);
+    $('#peremption').innerHTML = bandeauFraicheur(j) + bandeauAnomalie(j) + blocSynthese(j);
     $('#avis').innerHTML = j.demo
       ? '<div class="avis"><b>Démonstration.</b> Les fiches ci-dessous sont des exemples fictifs, destinés à montrer le rendu — aucune référence réelle. Lancez <code>npm run digest</code> avec votre clé API pour la veille du jour.</div>'
       : '';
@@ -293,6 +301,21 @@
       ', contre ' + fr(a.habituel) + ' environ d\'habitude : un incident d\'indexation chez la source, ' +
       'pas une journée sans publication. Les veilles suivantes élargissent d\'elles-mêmes la recherche ' +
       'pour rattraper ce qui manque.</div>';
+  }
+
+  /** Le lundi : ce qu'il faut avoir vu de la semaine, pour qui n'a rien lu. */
+  function blocSynthese(j) {
+    var s = j.synthese;
+    if (!s || !(s.articles || []).length) return '';
+    return '<section class="synthese" aria-label="La semaine écoulée">' +
+      '<p class="eyebrow">La semaine en ' + s.articles.length + ' lecture' + (s.articles.length > 1 ? 's' : '') + '</p>' +
+      '<h2>' + esc(s.titre) + '</h2><ol>' +
+      s.articles.map(function (a) {
+        var l = lienSur(a.lien);
+        return '<li><b>' + (l ? '<a href="' + esc(l) + '" target="_blank" rel="noopener">' + esc(a.titre) + '</a>' : esc(a.titre)) + '</b>' +
+          '<span class="pourquoi">' + esc(a.pourquoi) + '</span>' +
+          '<span class="d">' + esc(a.source || '') + ' · ' + esc(dateCourte(a.jour)) + '</span></li>';
+      }).join('') + '</ol></section>';
   }
 
   function jauge(v, l, cls) {
@@ -586,8 +609,36 @@
     return x && x.audio ? ' data-audio="' + esc(x.audio) + '"' : '';
   }
 
-  function boutonEcouter() {
-    return (PARLE || AUDIO)
+  function boutonsAvis(id) {
+    if (!AVIS_POSSIBLE) return '';
+    var v = avisDonnes[id] || '';
+    return '<span class="avis-fiche" role="group" aria-label="Votre avis sur cette fiche">' +
+      '<button type="button" data-act="avis" data-valeur="utile" aria-pressed="' + (v === 'utile') + '">Utile</button>' +
+      '<button type="button" data-act="avis" data-valeur="hors_sujet" aria-pressed="' + (v === 'hors_sujet') + '">Hors sujet</button>' +
+    '</span>';
+  }
+  /** Un second appui sur le même bouton retire l'avis. */
+  function donnerAvis(id, valeur, bouton) {
+    var avant = avisDonnes[id] || null;
+    var avis = avant === valeur ? null : valeur;
+    fetch('api/avis', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: id, avis: avis, avant: avant }) })
+      .then(function (r) {
+        if (!r.ok) throw new Error(String(r.status));
+        if (avis) avisDonnes[id] = avis; else delete avisDonnes[id];
+        LS.ecrire('md.avis', avisDonnes);
+        var groupe = bouton.parentNode;
+        groupe.querySelectorAll('button').forEach(function (b) {
+          b.setAttribute('aria-pressed', String(b.dataset.valeur === avis));
+        });
+        signaler(avis ? 'Merci, le tri de demain en tiendra compte' : 'Avis retiré');
+      })
+      .catch(function () { signaler('Avis non enregistré, réessayez plus tard'); });
+  }
+
+  // Seulement là où un vrai fichier audio existe : la voix du navigateur ne
+  // tient pas lieu de lecture, c'est le retour des lectrices (11/2026).
+  function boutonEcouter(x) {
+    return (x && x.audio && AUDIO)
       ? '<button type="button" data-act="ecouter" aria-pressed="false">' + ICONES.haut + ' Écouter</button>'
       : '';
   }
@@ -611,7 +662,7 @@
         (estReco ? x.titre_court || x.titreOriginal : x.titre_fr || x.titre) + (source ? ' (' + source + ')' : ''),
         x.accroche || '',
         estReco && x.ce_qui_change ? 'Ce qui change : ' + x.ce_qui_change : '',
-        '— Fiche MajorDoc, rédigée automatiquement à partir du résumé publié.'
+        '— Fiche MajorDoc, rédigée automatiquement à partir ' + (x.texteLu ? 'du texte de l\'article.' : 'du résumé publié.')
       ].filter(Boolean).join('\n\n'),
       url: lien || undefined
     };
@@ -664,12 +715,13 @@
         rangBadge(a.rangRevue) +
         (a.date ? '<span>· ' + esc(dateCourte(a.date)) + '</span>' : '') +
         (a.accesLibre ? '<span class="libre">' + ICONES.cadenasOuvert + ' Accès libre</span>' : '') +
+        (a.texteLu ? '<span class="libre" title="Cette fiche a été rédigée à partir de l\'article complet, pas seulement de son résumé">Article lu en entier</span>' : '') +
       '</p>' +
       '<div class="actions">' +
         '<button class="deplier" type="button" data-role="basculer"><span class="fleche">' + ICONES.chevron + '</span><span>Fiche de lecture</span></button>' +
         liens.join('') +
         '<span class="droite">' +
-          boutonEcouter() + boutonPartager() +
+          boutonsAvis(a.id) + boutonEcouter(a) + boutonPartager() +
           '<button type="button" data-act="garde" aria-pressed="' + estGarde(a.id) + '">' +
             (estGarde(a.id) ? ICONES.marqueOn + ' Gardé' : ICONES.marque + ' Garder') + '</button>' +
           '<button type="button" data-act="lu" aria-pressed="' + lus.has(a.id) + '">' +
@@ -715,7 +767,7 @@
     return '<p class="verif-alerte">' +
       '<span class="verif-pastille" aria-hidden="true">!</span>' +
       '<span>' + n + (n > 1 ? ' chiffres sont absents' : ' chiffre est absent') +
-      ' du résumé d\'origine — <b>' + esc(v.absents.join(', ')) + '</b>. ' +
+      (x.texteLu ? ' du texte de l\'article' : ' du résumé d\'origine') + ' — <b>' + esc(v.absents.join(', ')) + '</b>. ' +
       'À vérifier dans l\'article avant de les citer.</span></p>';
   }
 
@@ -753,7 +805,7 @@
         '<button class="deplier" type="button" data-role="basculer"><span class="fleche">' + ICONES.chevron + '</span><span>Détail</span></button>' +
         (lienSur(r.lien) ? '<a class="lien" href="' + esc(r.lien) + '" target="_blank" rel="noopener">Texte de référence ↗</a>' : '') +
         '<span class="droite">' +
-          boutonEcouter() + boutonPartager() +
+          boutonEcouter(r) + boutonPartager() +
           '<button type="button" data-act="garde" aria-pressed="' + estGarde(r.id) + '">' +
             (estGarde(r.id) ? ICONES.marqueOn + ' Gardé' : ICONES.marque + ' Garder') + '</button>' +
           '<button type="button" data-act="lu" aria-pressed="' + lus.has(r.id) + '">' +
@@ -927,6 +979,8 @@
         : '') +
       '<p>Veille générée le ' + esc(j.genereLe ? new Date(j.genereLe).toLocaleString('fr-FR') : '—') +
       (j.modele ? ' · ' + esc(j.modele) : '') + (j.cout ? ' · ' + esc(j.cout) : '') + '</p>' +
+      (j.tri ? '<p>Tri clinique : ' + j.tri.retenus + ' fiche' + (j.tri.retenus > 1 ? 's' : '') + ' retenue' + (j.tri.retenus > 1 ? 's' : '') +
+        ' parmi ' + j.tri.candidats + ' article' + (j.tri.candidats > 1 ? 's' : '') + ' nouveaux. Le nombre de fiches dépend de ce qui a paru.</p>' : '') +
       (src ? '<dl>' + src + '</dl>' : '') +
       '<p>Sources : Europe PMC / MEDLINE-PubMed, Annales d\'Endocrinologie, et les flux des organismes français (HAS, sociétés savantes). ' +
       'Les fiches sont rédigées automatiquement à partir des résumés publiés : elles servent à décider quoi lire, ' +
@@ -1062,6 +1116,7 @@
       // reconstruirait la carte et ferait disparaître le bouton en cours.
       if (act.dataset.act === 'ecouter') { lire(bloc); return; }
       if (act.dataset.act === 'partager') { partager(bloc); return; }
+      if (act.dataset.act === 'avis') { donnerAvis(id, act.dataset.valeur, act); return; }
       if (act.dataset.act === 'lu') {
         lus.has(id) ? lus.delete(id) : lus.add(id);
         LS.ecrire('md.lus', Array.from(lus));

@@ -194,7 +194,7 @@ export const appelAPI = appel;
  */
 let repliRejete = false;
 
-async function rediger(params) {
+export async function rediger(params) {
   const repli = repliRejete ? null : (params.repli === undefined ? 'default' : params.repli);
   const envoyer = (r) => appel('/messages', corpsRequete({ ...params, repli: r }), {
     betas: r ? ['server-side-fallback-2026-07-01'] : [],
@@ -226,7 +226,7 @@ const SCHEMA_FICHE = {
     },
     contexte: { type: 'string', description: 'Question posée et pourquoi elle se pose. 1 à 2 phrases.' },
     methode: { type: 'string', description: "Design, population, effectif, comparateur, critère de jugement principal, durée. 1 à 3 phrases, chiffrées." },
-    resultats: { type: 'string', description: 'Résultats principaux CHIFFRÉS (effets, IC95%, p, NNT si pertinent). 2 à 4 phrases.' },
+    resultats: { type: 'string', description: "Résultats principaux CHIFFRÉS (effets, IC95%, p), tels qu'ils sont écrits dans le texte source. Un NNT seulement s'il y figure. 2 à 4 phrases." },
     conclusion: { type: 'string', description: "Conclusion des auteurs, reformulée sobrement. 1 à 2 phrases." },
     pour_la_pratique: {
       type: 'string',
@@ -271,12 +271,19 @@ const SYSTEME = `Tu es un endocrinologue-diabétologue français, lecteur critiq
 Règles absolues :
 - Tu écris en français médical courant, précis, sans jargon anglais inutile (mais tu gardes les acronymes consacrés : HbA1c, GLP-1, SGLT2, IC95%, HR, OR, NNT).
 - Tu es FIDÈLE à l'abstract fourni. Tu n'inventes jamais un chiffre, un effectif ou une conclusion. Si une information n'est pas dans l'abstract, tu ne la mentionnes pas.
+- Tu ne calcules jamais rien toi-même : ni NNT, ni différence absolue, ni pourcentage, ni total. Un chiffre qui n'est pas écrit dans le texte fourni ne figure pas dans la fiche, même s'il se déduit facilement.
 - Tu privilégies les chiffres aux adjectifs : « -0,8 % d'HbA1c (IC95% -1,0 à -0,6) » et non « une baisse significative ».
 - Tu es sobre : pas de superlatif, pas de « révolutionnaire », pas d'enthousiasme commercial.
 - Tu signales les conflits d'intérêts évidents (essai financé par l'industriel du produit testé) s'ils apparaissent dans le texte.
 - Style télégraphique assumé : le lecteur a 90 secondes.`;
 
-function prompt(article) {
+function prompt(article, aCorriger = []) {
+  const integral = article.texteIntegral
+    ? `\n\nTEXTE INTÉGRAL (en accès libre, à utiliser en priorité sur l'abstract pour la méthode, les résultats et les limites) :\n${article.texteIntegral}`
+    : '';
+  const correction = aCorriger.length
+    ? `\n\nATTENTION : une première version de cette fiche citait ${aCorriger.join(', ')}, absents du texte fourni. Réécris la fiche sans ces chiffres : ne garde que ce qui est écrit dans le texte.`
+    : '';
   return `Voici un article à ficher.
 
 TITRE ORIGINAL : ${article.titre}
@@ -286,17 +293,17 @@ TYPES (MEDLINE) : ${article.types.join(', ') || 'non précisés'}
 AUTEURS : ${(article.auteurs || '').slice(0, 300)}
 
 ABSTRACT :
-${article.resume}
+${article.resume}${integral}
 
-Rédige la fiche de lecture de cet article.`;
+Rédige la fiche de lecture de cet article.${correction}`;
 }
 
-export async function ficher(article, { modele, maxTokens = 8000, themes, effort, repli }) {
+export async function ficher(article, { modele, maxTokens = 8000, themes, effort, repli, aCorriger }) {
   const { sortie, usage } = await rediger({
     modele, maxTokens, effort, repli,
     systeme: SYSTEME,
     schema: avecThemes(SCHEMA_FICHE, themes),
-    contenu: prompt(article),
+    contenu: prompt(article, aCorriger),
   });
   return { fiche: bornerInteret(sortie), usage };
 }

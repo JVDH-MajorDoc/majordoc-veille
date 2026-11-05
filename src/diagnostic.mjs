@@ -18,6 +18,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { preparerSources, sujetDepuisThemes, TROP_GENERIQUES } from './vocabulaire.mjs';
+import { articlesParPmid, chercherPubmed, sonderEuropePmc } from './pubmed.mjs';
 
 const RACINE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BASE = 'https://www.ebi.ac.uk/europepmc/webservices/rest/search';
@@ -238,6 +239,26 @@ async function main() {
     verdicts.push({ source, sujet, dateActuelle, complet, alt, champ });
     console.log('');
   }
+
+  // ---------------------------------------------------------------- PubMed
+  // Europe PMC et PubMed se relaient : il faut savoir lequel des deux répond.
+  console.log('  ─────────────────────────────────────────────────────────');
+  console.log('  PubMed en direct (le relais d\'Europe PMC)\n');
+  const sonde = await sonderEuropePmc();
+  console.log(`     ${pad(`Europe PMC, indexés du ${sonde.dateDebut} au ${sonde.dateFin}`, 46)} ${sonde.europepmc ?? 'ne répond pas'}`);
+  console.log(`     ${pad('PubMed, sur la même période', 46)} ${sonde.pubmed ?? 'ne répond pas'}`);
+  try {
+    const { articles, total } = await chercherPubmed({
+      query: 'TITLE_ABS:diabet*', dateDebut: isoDay(-3), dateFin: isoDay(-1), pageSize: 5, champDate: 'FIRST_IDATE',
+    });
+    console.log(`     ${pad('Recherche et lecture des articles', 46)} ${total} trouvés, ${articles.length} lus`);
+    if (articles[0]) console.log(`     ${pad('Lecture par identifiant', 46)} ${(await articlesParPmid([articles[0].pmid])).length ? 'ok' : 'échec'}`);
+  } catch (e) {
+    console.log(`     ${pad('Recherche et lecture des articles', 46)} erreur : ${e.message ?? e}`);
+  }
+  console.log(sonde.enPanne ? '\n  ! Europe PMC ne répond pas : la veille passe par PubMed.\n'
+    : sonde.enRetard ? '\n  ! Europe PMC est en retard : la veille passe par PubMed.\n'
+    : '\n  ✓ Europe PMC suit PubMed : la veille passe par Europe PMC.\n');
 
   // ---------------------------------------------------------------- verdict
   console.log('  ─────────────────────────────────────────────────────────');

@@ -178,6 +178,11 @@ export async function articlesParPmid(pmids) {
   return pmids.map((p) => parPmid.get(String(p))).filter(Boolean);
 }
 
+/** Le XML JATS d'un article de PubMed Central (`PMC1234567`). */
+export async function pmcXml(pmcid) {
+  return appelNcbi('efetch', { db: 'pmc', retmode: 'xml', id: String(pmcid).replace(/^PMC/i, '') }, { format: 'xml', essais: 2 });
+}
+
 // ——— La sonde ————————————————————————————————————————————————————————————
 
 /** Décision pure, testable : Europe PMC est-il en retard sur PubMed ? */
@@ -239,7 +244,7 @@ function decoder(s) {
 }
 
 /** Texte d'un fragment : balises internes (<i>, <sup>, MathML…) retirées, entités décodées. */
-function texte(fragment) {
+export function texte(fragment) {
   if (fragment == null) return '';
   return decoder(fragment.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
 }
@@ -319,6 +324,7 @@ export function normaliserPubmed(bloc) {
     id: `pmid:${pmid}`,
     pmid,
     doi,
+    pmcid: pmc || null,
     titre,
     resume,
     journal,

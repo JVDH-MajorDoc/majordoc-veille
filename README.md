@@ -95,6 +95,13 @@ remet à jour, la veille y revient d'elle-même. `"secours_pubmed": false` dans
 `config.json` désactive la bascule ; une clé `NCBI_API_KEY` dans `.env` (facultative)
 relève le quota du NCBI de 3 à 10 requêtes par seconde.
 
+**Moins de fiches, mieux choisies.** Sur 225 fiches publiées fin octobre 2026, le
+rédacteur en notait lui-même les deux tiers sous « bon à savoir » : remplir quinze
+places faisait perdre du temps au médecin. Un tri clinique lit désormais les soixante
+meilleurs candidats du classement, abstract entier, et ne garde que ceux qui méritent
+la lecture, dix au plus. Une matinée creuse donne donc peu de fiches, et c'est voulu.
+Les boutons « Utile » et « Hors sujet » du board calibrent ce tri les jours suivants.
+
 **Ce que l'audit du 13 août 2026 a appris.** Une praticienne a relu les quarante
 premiers articles d'une journée et en a réclamé deux qui étaient tombés juste sous
 la limite. Le réflexe — relever le plafond — n'aurait ramené que le premier. La
@@ -412,6 +419,10 @@ config.json           spécialité, sources, barème de tri
 .env                  ANTHROPIC_API_KEY (jamais versionné, jamais envoyé au serveur)
 src/fetch.mjs         client Europe PMC, normalisation
 src/pubmed.mjs        secours PubMed en direct quand Europe PMC ne suit plus
+src/triage.mjs        tri clinique : seuls les articles qui méritent une fiche passent
+src/texteintegral.mjs article complet de PubMed Central, quand il est en accès libre
+src/avis.mjs          service des avis « utile / hors sujet », qui nourrissent le tri
+src/synthese.mjs      la semaine en quelques articles, chaque lundi
 src/comparer-modeles.mjs  fiches d'une journée par plusieurs réglages, côte à côte (npm run comparer)
 src/fr.mjs            flux RSS/Atom des organismes français, découverte, filtrage
 src/registre.mjs      mémoire des publications déjà fichées (recos et articles)

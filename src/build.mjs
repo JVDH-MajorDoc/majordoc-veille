@@ -167,15 +167,16 @@ DirectoryIndex index.html
 /** « 12 480 tokens entrée · 8 231 sortie ≈ 0,19 € » — les euros si le tarif est connu. */
 function coutTexte(usage, tarif) {
   let t = `${usage.entree.toLocaleString('fr-FR')} tokens entrée · ${usage.sortie.toLocaleString('fr-FR')} sortie`;
+  const annexes = usage.annexesUsd ?? 0;   // le tri, facturé à un autre tarif
   if (tarif && (tarif.entree_usd_mtok || tarif.sortie_usd_mtok)) {
-    const eur = ((usage.entree / 1e6) * (tarif.entree_usd_mtok ?? 0) + (usage.sortie / 1e6) * (tarif.sortie_usd_mtok ?? 0)) * (tarif.eur_usd ?? 1);
+    const eur = ((usage.entree / 1e6) * (tarif.entree_usd_mtok ?? 0) + (usage.sortie / 1e6) * (tarif.sortie_usd_mtok ?? 0) + annexes) * (tarif.eur_usd ?? 1);
     t += eur < 0.005 && eur > 0 ? ' · moins de 0,01 €'
        : ` · ≈ ${eur.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
   }
   return t;
 }
 
-export function fabriquerDigest({ config, articles, recos = [], edito, sources, sourcesFr = [], scannes, modele, usage, manquants = 0, demo = false, date, alerteHeures = 48, textesSource = null, anomalie = null }) {
+export function fabriquerDigest({ config, articles, recos = [], edito, sources, sourcesFr = [], scannes, modele, usage, manquants = 0, demo = false, date, alerteHeures = 48, textesSource = null, anomalie = null, tri = null, synthese = null }) {
   return {
     date: date ?? new Date().toISOString().slice(0, 10),
     genereLe: new Date().toISOString(),
@@ -197,6 +198,10 @@ export function fabriquerDigest({ config, articles, recos = [], edito, sources, 
     // Sources anormalement pauvres ce jour-là (cf. anomalies.mjs) : le board
     // le dit, pour qu'une veille vide ne passe pas pour une journée creuse.
     ...(anomalie ? { anomalie } : {}),
+    // Ce que le tri a relu et gardé ce matin, pour que le nombre de fiches se comprenne.
+    ...(tri ? { tri } : {}),
+    // Le lundi : la sélection des sept derniers jours (cf. synthese.mjs).
+    ...(synthese ? { synthese } : {}),
     recos,
     articles,
     // Séparé du reste par `construire` : cf. l'en-tête de ce fichier.
@@ -232,6 +237,7 @@ export function aplatir(resultats) {
       typeEtude: article.typeEtude,
       rangRevue: article.rangRevue ?? null,
       accesLibre: article.accesLibre,
+      ...(article.texteIntegral ? { texteLu: true } : {}),
       liens: article.liens,
       score: article.score,
       ...fiche,

@@ -175,12 +175,17 @@ export function verifierChiffres(fiche, texteSource, { type = 'article' } = {}) 
   return { controles: dansLaFiche.length, absents };
 }
 
+/** Tout ce que le rédacteur a lu pour cette fiche. */
+export function texteLu(r, type = 'article') {
+  if (type === 'reco') return r.element?.resume ?? '';
+  return [r.article?.resume, r.article?.texteIntegral].filter(Boolean).join('\n');
+}
+
 /** Applique le contrôle à une liste de résultats et renvoie un récapitulatif. */
 export function controler(resultats, { type = 'article' } = {}) {
   let signalees = 0;
   for (const r of resultats) {
-    const source = type === 'reco' ? r.element?.resume : r.article?.resume;
-    r.fiche.verif = verifierChiffres(r.fiche, source ?? '', { type });
+    r.fiche.verif = verifierChiffres(r.fiche, texteLu(r, type), { type });
     if (r.fiche.verif.absents.length) signalees++;
   }
   return { total: resultats.length, signalees };

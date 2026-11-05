@@ -5,7 +5,7 @@
 // Si Europe PMC cesse de suivre PubMed, les sources basculent sur PubMed en
 // direct (cf. pubmed.mjs), avec les mêmes requêtes.
 
-import { chercherPubmed, sonderEuropePmc } from './pubmed.mjs';
+import { chercherPubmed, sonderEuropePmc, texte as texteBalise } from './pubmed.mjs';
 
 const BASE = 'https://www.ebi.ac.uk/europepmc/webservices/rest/search';
 const UA = 'MajorDoc/1.0 (veille bibliographique personnelle)';
@@ -112,9 +112,14 @@ function texte(v) {
   return typeof v === 'string' ? v.trim() : '';
 }
 
+/** Balises et entités retirées : Europe PMC livre les balises brutes ou échappées selon les notices. */
+function sansBalises(s) {
+  return texteBalise(texteBalise(s));
+}
+
 function normaliser(r) {
-  const titre = texte(r.title).replace(/\s*\.\s*$/, '');
-  const resume = texte(r.abstractText).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  const titre = sansBalises(texte(r.title)).replace(/\s*\.\s*$/, '');
+  const resume = sansBalises(texte(r.abstractText));
   if (!titre || resume.length < 120) return null; // sans abstract exploitable, on jette
 
   const journal = texte(r.journalInfo?.journal?.title) || texte(r.journalTitle);
@@ -130,6 +135,7 @@ function normaliser(r) {
     id: pmid ? `pmid:${pmid}` : doi ? `doi:${doi}` : `epmc:${texte(r.id)}`,
     pmid: pmid || null,
     doi: doi || null,
+    pmcid: texte(r.pmcid) || null,
     titre,
     resume,
     journal,

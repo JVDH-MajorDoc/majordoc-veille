@@ -3,6 +3,8 @@
 //
 //   node src/run.mjs              veille du jour (nécessite ANTHROPIC_API_KEY)
 //   node src/run.mjs --dry-run    récupère et classe, sans appel IA — gratuit
+//   node src/run.mjs --dry-run --tri   idem, avec le tri (quelques centimes, rien n'est mémorisé)
+//   node src/run.mjs --synthese   rédige la synthèse hebdomadaire même hors lundi
 //   node src/run.mjs --demo       site d'exemple, hors ligne
 //   node src/run.mjs --inline     produit en plus board.html autonome
 //   node src/run.mjs --jours 7 --max 15 --out /chemin/du/site
@@ -16,12 +18,16 @@ import { recolter } from './fetch.mjs';
 import { recolterRecos, enrichir } from './fr.mjs';
 import { chargerRegistre, enregistrerRegistre, dejaVuArticle, marquerArticles, compter } from './registre.mjs';
 import { classer, selectionner } from './rank.mjs';
-import { ficherTous, ficherRecos, redigerEdito, resoudreModele } from './summarize.mjs';
+import { ficher, ficherTous, ficherRecos, redigerEdito, resoudreModele } from './summarize.mjs';
 import { construire, fabriquerDigest, aplatir, aplatirRecos } from './build.mjs';
-import { controler } from './verif.mjs';
+import { controler, verifierChiffres, texteLu } from './verif.mjs';
+import { chargerTriage, enregistrerTriage, trier } from './triage.mjs';
+import { enrichirTextes } from './texteintegral.mjs';
+import { exemplesAvis } from './avis.mjs';
+import { redigerSynthese } from './synthese.mjs';
 import { synthetiser } from './voix.mjs';
 import { notifierEdito } from './notifier.mjs';
-import { historique, detecterChute, fenetreDeRattrapage } from './anomalies.mjs';
+import { historique, detecterChute, fenetreDeRattrapage, faireUneReprise } from './anomalies.mjs';
 import { spawn } from 'node:child_process';
 import { DIGEST_DEMO } from './demo.mjs';
 import { preparerSources, themeOfficiel } from './vocabulaire.mjs';
@@ -42,6 +48,8 @@ function args() {
   const v = (n) => { const i = a.indexOf(n); return i >= 0 ? a[i + 1] : null; };
   return {
     dryRun: a.includes('--dry-run'),
+    tri: a.includes('--tri'),
+    synthese: a.includes('--synthese'),
     demo: a.includes('--demo'),
     inline: a.includes('--inline'),
     sansRecos: a.includes('--sans-recos'),
@@ -152,10 +160,21 @@ async function avecReprise(faire, elements, options) {
 }
 
 /** Prévient l'exploitant par les canaux de deploy/alerte.sh (ntfy, mail). Jamais bloquant. */
-function alerterChute(chute) {
+function alerter(sujet, detail) {
   const script = path.join(RACINE, 'deploy', 'alerte.sh');
   if (!existsSync(script)) return Promise.resolve();
-  const detail = [
+  return new Promise((ok) => {
+    const p = spawn('bash', [script], {
+      stdio: 'ignore',
+      env: { ...process.env, MAJORDOC_SUJET: sujet, MAJORDOC_DETAIL: detail },
+    });
+    p.on('error', () => ok());
+    p.on('close', () => ok());
+  });
+}
+
+function alerterChute(chute) {
+  return alerter(`MajorDoc : sources anormalement pauvres (${chute.volume} articles au lieu de ~${chute.habituel})`, [
     `Europe PMC n'a livré que ${chute.volume} articles, contre ~${chute.habituel} d'habitude.`,
     ...chute.parSource.map((s) => `  ${s.label} : ${s.total} (~${s.habituel})`),
     '',
@@ -163,15 +182,34 @@ function alerterChute(chute) {
     'Incident probable chez la source ; la fenêtre de récolte s\'élargira',
     'd\'elle-même pour rattraper les jours manqués.',
     'Vérifier : node src/diagnostic.mjs',
-  ].join('\n');
-  return new Promise((ok) => {
-    const p = spawn('bash', [script], {
-      stdio: 'ignore',
-      env: { ...process.env, MAJORDOC_SUJET: `MajorDoc : sources anormalement pauvres (${chute.volume} articles au lieu de ~${chute.habituel})`, MAJORDOC_DETAIL: detail },
-    });
-    p.on('error', () => ok());
-    p.on('close', () => ok());
-  });
+  ].join('\n'));
+}
+
+/**
+ * Seconde lecture des fiches signalées : le rédacteur reçoit la liste des chiffres
+ * absents et réécrit. La nouvelle version n'est gardée que si elle en cite moins ;
+ * les chiffres qui restent demeurent signalés sur le board.
+ */
+async function reviserFiches(resultats, reglages) {
+  const aRevoir = resultats.filter((r) => r.fiche.verif?.absents?.length);
+  let corrigees = 0;
+  await Promise.all(aRevoir.map(async (r) => {
+    try {
+      const { fiche, usage } = await ficher(r.article, { ...reglages, aCorriger: r.fiche.verif.absents });
+      r.usage = {
+        input_tokens: (r.usage?.input_tokens ?? 0) + (usage?.input_tokens ?? 0),
+        output_tokens: (r.usage?.output_tokens ?? 0) + (usage?.output_tokens ?? 0),
+      };
+      fiche.verif = verifierChiffres(fiche, texteLu(r));
+      if (fiche.verif.absents.length < r.fiche.verif.absents.length) {
+        r.fiche = fiche;
+        corrigees++;
+      }
+    } catch (e) {
+      console.warn(`  ! Seconde lecture impossible : ${e.message ?? e}`);
+    }
+  }));
+  return { relues: aRevoir.length, corrigees };
 }
 
 const t0 = Date.now();
@@ -259,7 +297,10 @@ async function main() {
   }
   console.log(`  Récupération sur ${config.fenetre_jours} jours…`);
   const { articles, journal } = await recolter(config);
-  const chute = detecterChute(journal, hist);
+  const enPanne = journal.filter((j) => j.erreur);
+  // Une source en erreur fait baisser le volume sans que ce soit une chute : le
+  // signal qui compte alors, c'est la panne, traitée plus bas.
+  const chute = enPanne.length ? null : detecterChute(journal, hist);
   if (chute) {
     console.warn(`\n  ! Volume anormalement bas : ${chute.volume} articles livrés, contre ~${chute.habituel} d'habitude.`);
     for (const s of chute.parSource) console.warn(`      ${s.label} : ${s.total} (habituellement ~${s.habituel})`);
@@ -271,9 +312,15 @@ async function main() {
   // et n'ont rien de neuf » est un jour normal, « toutes les sources sont en
   // panne » est un incident. Sans ce partage, une semaine creuse suffisait à
   // faire sortir le service en erreur et le board n'était plus republié.
-  const enPanne = journal.filter((j) => j.erreur);
   if (journal.length && enPanne.length === journal.length) {
     console.error(`\n  Les ${journal.length} sources internationales sont toutes en erreur — le board n'est pas republié.`);
+    for (const j of enPanne) console.error(`    ${j.label} : ${j.erreur}`);
+    console.error('');
+    process.exitCode = 1;
+    return;
+  }
+  if (!o.dryRun && faireUneReprise(enPanne)) {
+    console.error(`\n  ${enPanne.length} source(s) en erreur — pas de publication, nouvelle tentative dans l'heure.`);
     for (const j of enPanne) console.error(`    ${j.label} : ${j.erreur}`);
     console.error('');
     process.exitCode = 1;
@@ -292,7 +339,26 @@ async function main() {
   const inedits = classes.filter((a) => !dejaVuArticle(registre, a));
   const revus = classes.length - inedits.length;
 
-  const retenus = selectionner(inedits, {
+  // Le tri clinique : ne passent que les articles qui méritent le temps d'un
+  // médecin. --dry-run le saute, sauf demande : il est censé rester gratuit.
+  const avecTri = config.triage?.actif !== false && (!o.dryRun || o.tri) && Boolean(process.env.ANTHROPIC_API_KEY);
+  let resultatTri = null, problemeTri = null;
+  if (avecTri) {
+    const verdicts = await chargerTriage(RACINE);
+    const exemples = await exemplesAvis(RACINE, dossierData);
+    resultatTri = await trier({ inedits, verdicts, reglages: config.triage, exemples });
+    if (resultatTri.degrade) {
+      problemeTri = resultatTri.raison ?? 'raison inconnue';
+      console.warn(`\n  ! Tri clinique indisponible (${problemeTri}) — classement seul pour aujourd'hui.`);
+      resultatTri = null;
+    } else {
+      console.log(`\n  Tri clinique : ${resultatTri.relus} article(s) relus · ${resultatTri.eligibles.length} méritent une fiche · ${resultatTri.usd.toFixed(3)} $` +
+        (resultatTri.raison ? ` · lot(s) en échec : ${resultatTri.raison}` : ''));
+      if (!o.dryRun) await enregistrerTriage(RACINE, verdicts);
+    }
+  }
+
+  const retenus = selectionner(resultatTri?.eligibles ?? inedits, {
     max: config.max_articles_resumes,
     maxParTheme: config.max_par_theme ?? 5,
     maxParRevue: config.max_par_revue ?? 2,
@@ -312,7 +378,7 @@ async function main() {
     }
     console.log('\n  Sélection (mode --dry-run, aucun appel IA) :\n');
     retenus.forEach((a, i) => {
-      console.log(`  ${String(i + 1).padStart(2)}. [${a.score.toFixed(1)}]  ${a.theme} · ${a.typeEtude}`);
+      console.log(`  ${String(i + 1).padStart(2)}. [${a.score.toFixed(1)}]  ${a.pertinence ? `pertinence ${a.pertinence}/5 · ` : ''}${a.theme} · ${a.typeEtude}`);
       console.log(`      ${a.titre.slice(0, 108)}`);
       console.log(`      ${a.journalAbrege || a.journal} — ${a.date ?? '?'}\n`);
     });
@@ -344,6 +410,10 @@ async function main() {
     modele = await resoudreModele(config.anthropic.model);
     console.log(`  Rédaction des fiches — ${modele}\n`);
   }
+
+  // L'article entier, quand il est en accès libre : jamais bloquant.
+  const textes = config.texte_integral === false ? 0 : await enrichirTextes(retenus);
+  if (textes) console.log(`  Texte intégral lu pour ${textes} article(s) sur ${retenus.length}\n`);
 
   // Réglages communs aux trois rédactions (fiches, recos, édito).
   const reglagesIA = {
@@ -389,18 +459,24 @@ async function main() {
     console.log('\n  Rien de nouveau aujourd\'hui — le board est republié avec la date du jour.\n');
   }
 
+  // Contrôle des chiffres avant toute publication : chaque nombre de la fiche
+  // doit se retrouver dans ce que le rédacteur a lu. Une fiche signalée est
+  // réécrite une fois avant d'être publiée avec son avertissement.
+  let cA = controler(resultats, { type: 'article' });
+  const cR = controler(recos, { type: 'reco' });
+  if (cA.signalees) {
+    const r = await reviserFiches(resultats, reglagesIA);
+    console.log(`\n  Seconde lecture : ${r.corrigees} fiche(s) corrigée(s) sur ${r.relues}`);
+    cA = { total: cA.total, signalees: resultats.filter((x) => x.fiche.verif.absents.length).length };
+  }
+  const signalees = cA.signalees + cR.signalees;
+  const totalFiches = cA.total + cR.total;
+
   // Le thème choisi par le modèle est rabattu sur la liste du config : un
   // écart d'accent ou d'échappement créerait une rubrique fantôme sur le board.
   const listeThemes = Object.keys(config.themes ?? {});
   for (const r of resultats) r.fiche.theme = themeOfficiel(r.fiche.theme, listeThemes, r.article.theme ?? 'Autre');
   for (const r of recos) r.fiche.theme = themeOfficiel(r.fiche.theme, listeThemes, 'Autre');
-
-  // Contrôle des chiffres avant toute publication : chaque nombre de la fiche
-  // doit se retrouver dans le résumé source.
-  const cA = controler(resultats, { type: 'article' });
-  const cR = controler(recos, { type: 'reco' });
-  const signalees = cA.signalees + cR.signalees;
-  const totalFiches = cA.total + cR.total;
   if (totalFiches) {
     console.log(signalees
       ? `\n  ! ${signalees} fiche(s) sur ${totalFiches} comportent un chiffre absent du résumé source — signalées sur le board.`
@@ -413,10 +489,28 @@ async function main() {
     catch (e) { console.warn(`\n  ! Édito non généré : ${e.message}`); }
   }
 
-  // L'édito est un appel facturé comme les autres : il entre dans le compteur.
-  const usage = [...resultats, ...recos, { usage: usageEdito }].reduce(
-    (a, r) => ({ entree: a.entree + (r.usage?.input_tokens ?? 0), sortie: a.sortie + (r.usage?.output_tokens ?? 0) }),
-    { entree: 0, sortie: 0 }
+  // Le lundi, le board ouvre sur la semaine écoulée. Facultatif : un échec ici
+  // ne retient pas la veille du jour.
+  let synthese = null, usageSynthese = null;
+  if (new Date().getDay() === 1 || o.synthese) {
+    try {
+      const r = await redigerSynthese({
+        dossierData, date: new Date().toISOString().slice(0, 10), ...reglagesIA,
+        modele: modele ?? await resoudreModele(config.anthropic.model),
+      });
+      if (r) {
+        ({ synthese, usage: usageSynthese } = r);
+        console.log(`  Synthèse de la semaine : ${synthese.articles.length} article(s)`);
+      }
+    } catch (e) {
+      console.warn(`  ! Synthèse de la semaine non générée : ${e.message ?? e}`);
+    }
+  }
+
+  // L'édito et la synthèse sont des appels facturés comme les autres : ils entrent dans le compteur.
+  const usage = [...resultats, ...recos, { usage: usageEdito }, { usage: usageSynthese }].reduce(
+    (a, r) => ({ ...a, entree: a.entree + (r.usage?.input_tokens ?? 0), sortie: a.sortie + (r.usage?.output_tokens ?? 0) }),
+    { entree: 0, sortie: 0, annexesUsd: resultatTri?.usd ?? 0 }
   );
 
   // Ce qui vient d'être publié est marqué comme vu : rien ne ressortira demain.
@@ -455,7 +549,8 @@ async function main() {
     sources: journal, sourcesFr: journalFr,
     scannes: articles.length, modele, usage, manquants,
     alerteHeures: config.fraicheur_alerte_heures ?? 48,
-    textesSource, anomalie: chute,
+    textesSource, anomalie: chute, synthese,
+    tri: resultatTri ? { candidats: inedits.length, retenus: fichesArticles.length } : null,
   });
 
   const r = await construire({
@@ -472,6 +567,17 @@ async function main() {
   // Une source qui se tait n'échoue pas : sans ce signal, l'exploitant
   // l'apprendrait des lectrices, devant une veille vide.
   if (chute) await alerterChute(chute);
+
+  // Une source perdue ou un tri indisponible n'empêchent pas la veille de
+  // paraître : c'est justement pour ça qu'il faut le dire à l'exploitant.
+  if (enPanne.length) {
+    await alerter(`MajorDoc : ${enPanne.length} source(s) en erreur ce matin`,
+      [...enPanne.map((j) => `${j.label} : ${j.erreur}`), '', 'La veille est publiée sans ces sources.', 'Vérifier : node src/diagnostic.mjs'].join('\n'));
+  }
+  if (problemeTri) {
+    await alerter('MajorDoc : tri clinique indisponible ce matin',
+      `${problemeTri}\n\nLa veille est publiée avec le classement seul : elle sera moins sélective.`);
+  }
 
   // La veille est en ligne : on peut l'annoncer. Pas d'édito, pas de
   // notification — un matin sans nouveauté n'a pas à faire vibrer un téléphone.
