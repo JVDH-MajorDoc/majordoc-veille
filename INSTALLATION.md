@@ -527,9 +527,17 @@ que les sources restent pauvres, la fenêtre de récolte s'élargit d'elle-même
 jusqu'à la dernière journée normale (21 jours au plus) pour rattraper. Pour
 vérifier soi-même : `node src/diagnostic.mjs`.
 
-Si c'est Europe PMC qui a cessé de suivre PubMed, la veille le détecte et
-interroge PubMed en direct : le journal affiche « Europe PMC en retard », le pied
-du board « via PubMed », et le bandeau n'apparaît pas puisque rien ne manque.
+Si c'est Europe PMC qui a cessé de suivre PubMed, ou qui ne répond plus du tout,
+la veille le détecte et interroge PubMed en direct : le journal affiche « Europe
+PMC en retard » ou « Europe PMC ne répond pas », le pied du board « via PubMed »,
+et le bandeau n'apparaît pas puisque rien ne manque.
+
+**« Les 4 sources internationales sont toutes en erreur »**
+Europe PMC et PubMed ont échoué tous les deux : le board n'est pas republié, et
+le service retente toutes les heures, six fois au plus. L'alerte de panne ne part
+qu'après le dernier essai, vers 13 h. Une fois ces essais épuisés, une relance à
+la main demande d'abord de remettre le compteur à zéro :
+`systemctl reset-failed majordoc.service && systemctl start majordoc.service`.
 
 **« Clé API manquante »**
 Le fichier `.env` n'est pas lu. Vérifier qu'il existe, qu'il appartient à `majordoc`

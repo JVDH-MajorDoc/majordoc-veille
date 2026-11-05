@@ -149,19 +149,30 @@ function normaliser(r) {
 }
 
 /**
- * Interroge PubMed à la place d'Europe PMC si la sonde l'a demandé et que la
- * requête se traduit. Sinon — ou si PubMed lui-même échoue — Europe PMC, comme
- * d'habitude : le secours ne doit jamais faire perdre une source qui marchait.
+ * Interroge une source par l'une des deux bases, et par l'autre si la première
+ * échoue. `secours` (la sonde l'a demandé) met PubMed en tête ; sinon Europe PMC.
+ * Une panne qui survient en cours de récolte bascule donc comme une panne vue
+ * par la sonde : une source n'est perdue que si les deux bases échouent, et
+ * le journal dit alors ce que chacune a répondu.
  */
-async function chercherSource(params, { secours, verbose, label }) {
-  if (secours) {
+export async function chercherSource(params, {
+  secours = false, permis = true, verbose = false, label = '',
+  europePmc = chercher, pubmed = chercherPubmed,
+} = {}) {
+  if (!permis) return europePmc(params);
+  const parEuropePmc = { nom: 'Europe PMC', faire: () => europePmc(params) };
+  const parPubmed = { nom: 'PubMed', faire: async () => ({ ...(await pubmed(params)), via: 'PubMed' }) };
+  const [premier, second] = secours ? [parPubmed, parEuropePmc] : [parEuropePmc, parPubmed];
+  try {
+    return await premier.faire();
+  } catch (e1) {
+    if (verbose) console.warn(`    ! ${label} : ${premier.nom} a échoué (${e1.message ?? e1}) — essai par ${second.nom}.`);
     try {
-      return { ...(await chercherPubmed(params)), via: 'PubMed' };
-    } catch (e) {
-      if (verbose) console.warn(`    ! ${label} : secours PubMed impossible (${e.message ?? e}) — Europe PMC.`);
+      return await second.faire();
+    } catch (e2) {
+      throw new Error(`${premier.nom} : ${e1.message ?? e1} ; ${second.nom} : ${e2.message ?? e2}`);
     }
   }
-  return chercher(params);
 }
 
 /** Parcourt toutes les sources du config et fusionne les résultats (dédoublonnés). */
@@ -172,9 +183,12 @@ export async function recolter(config, { verbose = true, jourRef = new Date() } 
   // Europe PMC n'est qu'un miroir de PubMed. Quand il cesse de se mettre à
   // jour (06/10/2026 : plus rien d'importé pendant des jours), on va chercher
   // à la source. `"secours_pubmed": false` dans config.json désactive la bascule.
-  const sonde = config.secours_pubmed === false ? null : await sonderEuropePmc({ jourRef });
-  const secours = Boolean(sonde?.enRetard);
-  if (verbose && secours) {
+  const permis = config.secours_pubmed !== false;
+  const sonde = permis ? await sonderEuropePmc({ jourRef }) : null;
+  const secours = Boolean(sonde?.enRetard || sonde?.enPanne);
+  if (verbose && sonde?.enPanne) {
+    console.warn('  ! Europe PMC ne répond pas. Les sources PubMed sont interrogées en direct.');
+  } else if (verbose && secours) {
     console.warn(`  ! Europe PMC en retard : ${sonde.europepmc} articles indexés du ${sonde.dateDebut} au ${sonde.dateFin}, ` +
       `contre ${sonde.pubmed} sur PubMed. Les sources PubMed sont interrogées en direct.`);
   }
@@ -190,7 +204,7 @@ export async function recolter(config, { verbose = true, jourRef = new Date() } 
         dateFin,
         pageSize: source.page_size ?? 100,
         champDate: source.champ_date ?? config.champ_date ?? 'FIRST_PDATE',
-      }, { secours, verbose, label: source.label });
+      }, { secours, permis, verbose, label: source.label });
       // Garde-fou lié au champ de date. FIRST_IDATE date l'entrée dans l'index,
       // pas la parution : un article publié il y a deux ans mais indexé cette
       // semaine passerait le filtre et s'afficherait dans la veille du jour avec

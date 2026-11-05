@@ -5,8 +5,13 @@ Description=MajorDoc — génération de la veille bibliographique
 Documentation=file:/opt/majordoc/README.md
 After=network-online.target
 Wants=network-online.target
-# En cas d'échec, prévenir l'exploitant (cf. deploy/alerte.sh).
+# En cas d'échec, prévenir l'exploitant (cf. deploy/alerte.sh). L'alerte ne part
+# qu'une fois les reprises ci-dessous épuisées : systemd ne déclare l'unité en
+# échec qu'à ce moment-là.
 OnFailure=majordoc-alerte.service
+# Six tentatives au plus par matinée (cf. Restart= plus bas).
+StartLimitIntervalSec=8h
+StartLimitBurst=6
 
 [Service]
 Type=oneshot
@@ -16,6 +21,11 @@ WorkingDirectory=/opt/majordoc
 EnvironmentFile=/opt/majordoc/.env
 ExecStart=/usr/bin/node /opt/majordoc/src/run.mjs
 TimeoutStartSec=900
+# Le 05/11/2026, Europe PMC et PubMed sont tombés ensemble : un seul passage par
+# jour laissait le board sans veille jusqu'au lendemain. Un échec est retenté
+# toutes les heures, le temps que les sources reviennent.
+Restart=on-failure
+RestartSec=1h
 
 # Durcissement : le service ne peut écrire que dans son propre dossier.
 # Il y écrit site/ (le board publié) et data/ (registre des recommandations

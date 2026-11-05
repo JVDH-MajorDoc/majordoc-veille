@@ -143,6 +143,13 @@ if [ -d /etc/systemd/system ] && [ ! -f /etc/systemd/system/majordoc-fraicheur.t
     || echo "     Contrôle de fraîcheur copié, mais pas activé : systemctl enable --now majordoc-fraicheur.timer"
 fi
 
+# L'unité principale évolue avec le code (reprises du 05/11/2026). Elle vit hors
+# de l'installation : sans cette copie, le réglage resterait lettre morte.
+if [ -f /etc/systemd/system/majordoc.service ] && ! cmp -s "$CIBLE/deploy/majordoc.service" /etc/systemd/system/majordoc.service; then
+  cp "$CIBLE/deploy/majordoc.service" /etc/systemd/system/majordoc.service
+  systemctl daemon-reload && echo "     Unité majordoc.service mise à jour."
+fi
+
 dire "5/6  Contrôles"
 cd "$CIBLE"
 

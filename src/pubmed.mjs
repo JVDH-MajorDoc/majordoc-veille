@@ -116,12 +116,33 @@ function typeDate(champDate) {
   return champDate === 'FIRST_PDATE' ? 'pdat' : 'edat';
 }
 
+/**
+ * Le corps d'une réponse esearch, ou une erreur. Le 05/11/2026, PubMed a répondu
+ * « 200 OK » avec `esearchresult.ERROR: "Search Backend failed"` et sans compte :
+ * lue sans ce contrôle, la panne passait pour une recherche sans résultat.
+ */
+export function lireRecherche(data) {
+  const r = data?.esearchresult;
+  if (!r) throw new Error('PubMed esearch : réponse illisible');
+  const erreur = r.ERROR ?? data.error;
+  if (erreur) throw new Error(`PubMed esearch : ${String(erreur).slice(0, 120)}`);
+  if (!Number.isFinite(Number(r.count ?? NaN))) throw new Error('PubMed esearch : réponse sans compte');
+  return r;
+}
+
 async function compterPubmed(terme, { dateDebut, dateFin, champDate = 'FIRST_IDATE' }) {
   const data = await appelNcbi('esearch', {
     db: 'pubmed', retmode: 'json', retmax: '0', term: terme,
     datetype: typeDate(champDate), mindate: dateNcbi(dateDebut), maxdate: dateNcbi(dateFin),
   });
-  return Number(data?.esearchresult?.count ?? 0);
+  return Number(lireRecherche(data).count);
+}
+
+/** Un lot d'identifiants → articles. Un corps sans aucun article est une panne, pas un lot vide. */
+async function lireLot(ids) {
+  const xml = await appelNcbi('efetch', { db: 'pubmed', retmode: 'xml', id: ids.join(',') }, { format: 'xml' });
+  if (!/<PubmedArticle[\s>]/.test(xml)) throw new Error('PubMed efetch : réponse sans article');
+  return analyserXml(xml);
 }
 
 /**
@@ -135,19 +156,16 @@ export async function chercherPubmed({ query, dateDebut, dateFin, pageSize = 100
     retmax: String(Math.min(pageSize, 9999)),
     datetype: typeDate(champDate), mindate: dateNcbi(dateDebut), maxdate: dateNcbi(dateFin),
   });
-  const r = recherche?.esearchresult;
-  if (!r) throw new Error('PubMed esearch : réponse illisible');
+  const r = lireRecherche(recherche);
   if (r.errorlist?.phrasesnotfound?.length || r.errorlist?.fieldsnotfound?.length) {
     // Un terme que PubMed ne reconnaît pas est retiré en silence de la requête :
     // on le dit dans le journal plutôt que de laisser croire à une requête intacte.
     console.warn(`    ! PubMed a ignoré : ${[...(r.errorlist.phrasesnotfound ?? []), ...(r.errorlist.fieldsnotfound ?? [])].join(', ')}`);
   }
   const ids = r.idlist ?? [];
+  if (Number(r.count) > 0 && !ids.length) throw new Error('PubMed esearch : compte sans identifiants');
   const articles = [];
-  for (let i = 0; i < ids.length; i += LOT) {
-    const xml = await appelNcbi('efetch', { db: 'pubmed', retmode: 'xml', id: ids.slice(i, i + LOT).join(',') }, { format: 'xml' });
-    articles.push(...analyserXml(xml));
-  }
+  for (let i = 0; i < ids.length; i += LOT) articles.push(...await lireLot(ids.slice(i, i + LOT)));
   return { articles, total: Number(r.count ?? 0), requete: terme };
 }
 
@@ -155,8 +173,7 @@ export async function chercherPubmed({ query, dateDebut, dateFin, pageSize = 100
 export async function articlesParPmid(pmids) {
   const parPmid = new Map();
   for (let i = 0; i < pmids.length; i += LOT) {
-    const xml = await appelNcbi('efetch', { db: 'pubmed', retmode: 'xml', id: pmids.slice(i, i + LOT).join(',') }, { format: 'xml' });
-    for (const a of analyserXml(xml)) parPmid.set(a.pmid, a);
+    for (const a of await lireLot(pmids.slice(i, i + LOT))) parPmid.set(a.pmid, a);
   }
   return pmids.map((p) => parPmid.get(String(p))).filter(Boolean);
 }
@@ -173,31 +190,38 @@ export function europePmcEnRetard({ europepmc, pubmed }) {
  * Compare ce que les deux bases ont indexé sur les trois derniers jours
  * pleins. Trois jours plutôt qu'un : les deux bases n'indexent pas au même
  * rythme (PubMed publie peu le week-end, Europe PMC rattrape le lundi) et
- * un seul jour donnerait de fausses alertes. Renvoie null si l'une des deux
- * ne répond pas : dans le doute, on garde Europe PMC.
+ * un seul jour donnerait de fausses alertes.
+ *
+ * `enPanne` : Europe PMC ne répond pas du tout (503 du 05/11/2026). Un compte
+ * manquant côté PubMed ne décide de rien : il vaut « pas de retard constaté ».
  */
 export async function sonderEuropePmc({ jourRef = new Date() } = {}) {
   const jour = (n) => new Date(jourRef.getTime() - n * 86400000).toISOString().slice(0, 10);
   const dateDebut = jour(3), dateFin = jour(1);
+  let europepmc = null, pubmed = null;
   try {
     const params = new URLSearchParams({
       query: `FIRST_IDATE:[${dateDebut} TO ${dateFin}] AND SRC:MED`, format: 'json', pageSize: '1', resultType: 'idlist',
     });
     const ctrl = new AbortController();
     const t = setTimeout(() => ctrl.abort(), 25000);
-    let europepmc;
     try {
       const r = await fetch(`${EPMC}?${params}`, { signal: ctrl.signal, headers: { Accept: 'application/json', 'User-Agent': UA } });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      europepmc = Number((await r.json())?.hitCount);
+      const n = Number((await r.json())?.hitCount);
+      if (Number.isFinite(n)) europepmc = n;
     } finally {
       clearTimeout(t);
     }
-    const pubmed = await compterPubmed('all[sb]', { dateDebut, dateFin });
-    return { europepmc, pubmed, dateDebut, dateFin, enRetard: europePmcEnRetard({ europepmc, pubmed }) };
-  } catch {
-    return null;
-  }
+  } catch { /* europepmc reste null : c'est le constat de panne */ }
+  try {
+    pubmed = await compterPubmed('all[sb]', { dateDebut, dateFin });
+  } catch { /* pubmed reste null : pas de quoi conclure à un retard */ }
+  return {
+    europepmc, pubmed, dateDebut, dateFin,
+    enPanne: europepmc === null,
+    enRetard: europePmcEnRetard({ europepmc, pubmed }),
+  };
 }
 
 // ——— Lecture de l'XML PubMed —————————————————————————————————————————————

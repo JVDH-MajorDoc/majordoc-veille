@@ -2,7 +2,8 @@
 // Aucun appel réseau : tout se joue sur des chaînes.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { traduireRequete, analyserXml, europePmcEnRetard } from '../src/pubmed.mjs';
+import { traduireRequete, analyserXml, europePmcEnRetard, lireRecherche, sonderEuropePmc, chercherPubmed } from '../src/pubmed.mjs';
+import { chercherSource, recolter } from '../src/fetch.mjs';
 import { sujetDepuisThemes } from '../src/vocabulaire.mjs';
 
 test('les champs Europe PMC deviennent des étiquettes PubMed', () => {
@@ -84,4 +85,82 @@ test('la sonde : Europe PMC en retard seulement face à un volume PubMed signifi
   // Trop peu d'articles PubMed pour conclure (jours fériés, panne du NCBI) : on ne bascule pas.
   assert.equal(europePmcEnRetard({ europepmc: 0, pubmed: 300 }), false);
   assert.equal(europePmcEnRetard({ europepmc: NaN, pubmed: 9000 }), false);
+});
+
+// Panne du 05/11/2026 : Europe PMC en 503, PubMed en 500 ou en « 200 + ERROR ».
+const ERREUR_NCBI = { esearchresult: { ERROR: 'Search Backend failed: An error occurred' } };
+
+/** Remplace fetch le temps d'un test, par une réponse selon l'hôte et l'outil. */
+function fauxReseau(t, { epmc, esearch, efetch }) {
+  const avant = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes('ebi.ac.uk')) return epmc();
+    if (u.includes('esearch')) return { ok: true, status: 200, json: async () => esearch() };
+    return { ok: true, status: 200, text: async () => efetch() };
+  };
+  t.after(() => { globalThis.fetch = avant; });
+}
+const epmc503 = () => ({ ok: false, status: 503 });
+
+test('une erreur dans une réponse « 200 » de PubMed n’est pas une recherche vide', () => {
+  assert.throws(() => lireRecherche(ERREUR_NCBI), /Search Backend failed/);
+  assert.throws(() => lireRecherche({ esearchresult: {} }), /sans compte/);
+  assert.throws(() => lireRecherche({}), /illisible/);
+  assert.equal(lireRecherche({ esearchresult: { count: '0', idlist: [] } }).count, '0');
+});
+
+test('chercherPubmed échoue franchement sur « 200 + ERROR » et sur un corps sans article', async (t) => {
+  fauxReseau(t, { epmc: epmc503, esearch: () => ERREUR_NCBI, efetch: () => '' });
+  await assert.rejects(
+    chercherPubmed({ query: 'TITLE_ABS:diabet*', dateDebut: '2026-11-01', dateFin: '2026-11-05' }),
+    /Search Backend failed/,
+  );
+  globalThis.fetch = async (url) => (String(url).includes('esearch')
+    ? { ok: true, status: 200, json: async () => ({ esearchresult: { count: '1', idlist: ['1'] } }) }
+    : { ok: true, status: 200, text: async () => '<eFetchResult><ERROR>Unavailable</ERROR></eFetchResult>' });
+  await assert.rejects(
+    chercherPubmed({ query: 'TITLE_ABS:diabet*', dateDebut: '2026-11-01', dateFin: '2026-11-05' }),
+    /sans article/,
+  );
+});
+
+test('la sonde constate la panne d’Europe PMC, même si PubMed est muet aussi', async (t) => {
+  fauxReseau(t, { epmc: epmc503, esearch: () => ERREUR_NCBI });
+  const s = await sonderEuropePmc();
+  assert.equal(s.enPanne, true);
+  assert.equal(s.enRetard, false);
+  assert.equal(s.pubmed, null);
+});
+
+test('une source bascule sur l’autre base quand la première échoue', async () => {
+  const ko = (m) => async () => { throw new Error(m); };
+  const ok = async () => ({ articles: [], total: 0, requete: 'q' });
+
+  assert.equal((await chercherSource({}, { europePmc: ko('HTTP 503'), pubmed: ok })).via, 'PubMed');
+  assert.equal((await chercherSource({}, { secours: true, europePmc: ok, pubmed: ko('HTTP 500') })).via, undefined);
+  await assert.rejects(
+    chercherSource({}, { europePmc: ko('HTTP 503'), pubmed: ko('HTTP 500') }),
+    /Europe PMC : HTTP 503 ; PubMed : HTTP 500/,
+  );
+  // "secours_pubmed": false : on n'interroge jamais PubMed.
+  let appele = false;
+  await assert.rejects(chercherSource({}, { permis: false, europePmc: ko('HTTP 503'), pubmed: async () => { appele = true; } }));
+  assert.equal(appele, false);
+});
+
+test('Europe PMC en 503 : la récolte passe par PubMed, la journée n’est pas perdue', async (t) => {
+  fauxReseau(t, {
+    epmc: epmc503,
+    esearch: () => ({ esearchresult: { count: '2', idlist: ['42850211', '42850210'] } }),
+    efetch: () => ARTICLE,
+  });
+  const { articles, journal, sonde } = await recolter(
+    { champ_date: 'FIRST_IDATE', sources: [{ id: 's', label: 'Source', query: 'TITLE_ABS:diabet*' }] },
+    { verbose: false },
+  );
+  assert.equal(sonde.enPanne, true);
+  assert.equal(journal[0].via, 'PubMed');
+  assert.equal(journal[0].erreur, undefined);
+  assert.deepEqual(articles.map((a) => a.id), ['pmid:42850211']);
 });
