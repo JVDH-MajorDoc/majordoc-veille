@@ -302,7 +302,7 @@ Pour mettre en ligne :
 - **[INSTALLATION.md](INSTALLATION.md)** — la procédure pas à pas sur un CT Proxmox,
   du conteneur vide au HTTPS qui se met à jour tout seul. C'est le document à suivre.
 - **[DEPLOIEMENT.md](DEPLOIEMENT.md)** — les autres cas : hébergement mutualisé
-  Infomaniak par FTP, génération locale et publication à distance, fichier autonome.
+  Infomaniak par FTP, génération locale et publication à distance.
 
 ---
 
@@ -316,7 +316,6 @@ Pour mettre en ligne :
 | `npm run flux -- https://un-site.fr` | Cherche les flux RSS déclarés par un site |
 | `npm run demo` | Site d'exemple, hors ligne |
 | `npm run preview` | Serveur local sur le port 4173 |
-| `npm run autonome` | Produit en plus `board.html`, fichier unique à envoyer par mail |
 | `node src/run.mjs --jours 7` | Fenêtre de 7 jours — utile le lundi ou après des congés |
 | `node src/run.mjs --max 20` | 20 fiches au lieu de 12 |
 | `node src/run.mjs --sans-recos` | Sauter les sources françaises |
@@ -439,11 +438,13 @@ src/summarize.mjs     API Claude — schémas de fiche et d'édito imposés
 src/build.mjs         assemblage du site + archivage
 src/run.mjs           orchestrateur en ligne de commande
 src/preview.mjs       serveur local d'aperçu
-src/theme/            l'interface : index.html, app.css, app.js, fonts/
+src/app/              l'application de lecture (modules natifs, servie sous /v2/)
+src/theme/            commun au site : service worker, manifeste, icônes, polices
+e2e/                  parcours de lecture Playwright (npm run e2e)
 src/voix.mjs          lecture vocale : fabrication des MP3 (Piper), purge
 src/auditionner.mjs   planche d'écoute : comparer des voix sur la même phrase
 src/demo.mjs          jeu de données d'exemple
-tests/                tests unitaires (node:test, sans dépendance)
+tests/                tests unitaires (node:test)
 deploy/mettre-a-jour.sh  mise à jour d'une installation, avec sauvegarde et contrôles
 deploy/               systemd, nginx, envoi FTP/SSH, planification locale
 site/                 généré — le dossier à déposer sur le serveur

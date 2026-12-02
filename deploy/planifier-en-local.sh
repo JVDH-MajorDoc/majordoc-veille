@@ -74,7 +74,5 @@ else
 fi
 
 echo
-echo "Définissez maintenant $RACINE/board.html comme page d'accueil du navigateur :"
-echo "  Chrome  : Réglages → Au démarrage → Ouvrir une page précise → file://$RACINE/board.html"
-echo "  Safari  : Réglages → Général → La page d'accueil → file://$RACINE/board.html"
-echo "  Firefox : Réglages → Accueil → Page d'accueil → Adresse personnalisée"
+echo "Le bulletin se lit dans le navigateur, servi en local (l'application ne s'ouvre pas en file://) :"
+echo "  cd $RACINE && npm run preview    puis    http://localhost:4173"

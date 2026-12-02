@@ -39,7 +39,6 @@ function carteAccueil() {
       '<h2 id="bienvenue-titre">MajorDoc change de présentation</h2>' +
       '<p>Les mêmes bulletins, rangés autrement : les priorités d’abord, une fiche à la fois, « Suivante » pour enchaîner. ' +
       'Vos fiches lues et gardées, vos réglages et l’alerte du matin ont suivi.</p>' +
-      '<p>L’ancienne présentation reste ouverte quelque temps, depuis Réglages.</p>' +
       '<button type="button" class="bouton" data-action="bienvenue-vu">Compris</button>' +
       '</section>';
   }

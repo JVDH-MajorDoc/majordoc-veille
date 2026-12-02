@@ -70,24 +70,6 @@ test('la purge emporte le fichier voisin avec sa journée', async () => {
   assert.ok(restants.includes('2026-09-11-sources.json'), 'la journée du jour reste intacte');
 });
 
-test('le board autonome embarque ses résumés : il fonctionne sans réseau', async () => {
-  const racineTmp = await mkdtemp(path.join(tmpdir(), 'majordoc-inline-'));
-  await construire({
-    racine: RACINE,
-    digest: digestType({ textesSource: { 'art:1': 'Original abstract here.' } }),
-    sortie: path.join(racineTmp, 'site'),
-    inline: true,
-  });
-  // `construire` écrit board.html à la racine passée, pas dans la sortie.
-  const fichier = path.join(RACINE, 'board.html');
-  try {
-    const html = await readFile(fichier, 'utf8');
-    assert.ok(html.includes('Original abstract here.'), 'le résumé doit être inliné dans le fichier autonome');
-  } finally {
-    await rm(fichier, { force: true });   // le test ne laisse rien derrière lui
-  }
-});
-
 test('aplatir transmet le rang de revue calculé par le classement', () => {
   const rang = { cle: 'reference', label: 'Revue de référence', poids: 5 };
   const [a] = aplatir([{ article: { id: '1', titre: 't', rangRevue: rang }, fiche: {} }]);
@@ -99,14 +81,22 @@ test('aplatir n’invente pas de rang quand le classement n’en a pas mis', () 
   assert.equal(a.rangRevue, null);
 });
 
-test('bascule : la racine ouvre la v2, l’ancienne présentation reste servie', async () => {
-  const sortie = await bati(digestType());
+test('la racine ouvre l’application ; ce que publiait l’ancienne présentation part', async () => {
+  // Un site publié avant le retrait : l'ancienne présentation et ses ressources.
+  const sortie = path.join(await mkdtemp(path.join(tmpdir(), 'majordoc-site-')), 'site');
+  await mkdir(path.join(sortie, 'assets', 'fonts'), { recursive: true });
+  const anciens = ['ancienne.html', 'assets/app.js', 'assets/app.css', 'assets/fonts/inter-latin-wght-normal.woff2'];
+  for (const f of anciens) await writeFile(path.join(sortie, f), 'ancien');
+  await construire({ racine: RACINE, digest: digestType(), sortie });
+
   const accueil = await readFile(path.join(sortie, 'index.html'), 'utf8');
   // La requête et le fragment suivent : liens partagés et alertes déjà envoyées.
   assert.match(accueil, /location\.replace\('v2\/' \+ location\.search \+ location\.hash\)/);
   assert.match(accueil, /<a href="v2\/">/);
-  const ancienne = await readFile(path.join(sortie, 'ancienne.html'), 'utf8');
-  assert.match(ancienne, /assets\/app\.js\?v=[0-9a-f]{8}/);
-  assert.ok(existsSync(path.join(sortie, 'v2', 'index.html')));
   assert.match(await readFile(path.join(sortie, 'v2', 'index.html'), 'utf8'), /<script type="importmap">/);
+  for (const f of anciens) assert.equal(existsSync(path.join(sortie, f)), false, f + ' doit disparaître');
+  // Ce que l'application utilise reste.
+  for (const f of ['sw.js', 'manifest.webmanifest', 'assets/favicon.svg', 'assets/fonts/hanken-grotesk.woff2', 'assets/fonts/newsreader-latin-wght-normal.woff2']) {
+    assert.ok(existsSync(path.join(sortie, f)), f + ' doit rester');
+  }
 });
