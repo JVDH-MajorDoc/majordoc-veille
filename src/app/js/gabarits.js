@@ -146,6 +146,10 @@ function corpsReco(x, aSources, reference) {
 export function fiche(x, { avis, avisPossible, aSources, reference, lue }) {
   const corps = x._type === 'reco' ? corpsReco(x, aSources, reference) : corpsArticle(x, aSources, reference);
   return `<article class="fiche" data-id="${esc(x.id)}">${corps}` +
+    '<div class="references" role="group" aria-label="Référence bibliographique">' +
+      '<button type="button" class="lien-discret" data-action="citer">Copier la référence</button>' +
+      '<button type="button" class="lien-discret" data-action="ris-fiche">Exporter pour Zotero (RIS)</button>' +
+    '</div>' +
     vote(x, avis, avisPossible) +
     `<p class="fiche-pied">Fiche rédigée automatiquement à partir ${x.texteLu ? 'du texte de l’article' : 'du résumé publié'}. ` +
     'Elle ne remplace pas la lecture de la source.</p>' +

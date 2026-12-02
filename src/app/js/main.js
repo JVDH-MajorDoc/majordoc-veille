@@ -7,6 +7,8 @@ import { analyser, adresse, depuisRequete, lienPartage } from './routeur.js';
 import { chargerSources, chargerIndex } from './donnees.js';
 import { dateTitre, esc } from './format.js';
 import { fiche as gabaritFiche, titreListe, ICONES } from './gabarits.js';
+import { ris, vancouver, nomFichier } from './biblio.js';
+import { creerCoffre, proteger } from './coffre.js';
 import * as Bulletin from './ecrans/bulletin.js';
 import * as Recherche from './ecrans/recherche.js';
 import * as Gardes from './ecrans/gardes.js';
@@ -19,7 +21,7 @@ const boutonPartager = document.querySelector('[data-action="partager"]');
 const AVIS_POSSIBLE = /^https?:$/.test(location.protocol) && 'fetch' in window;
 const PARTAGE_POSSIBLE = !!(navigator.share || navigator.clipboard?.writeText);
 
-const store = creerStore();
+const store = creerStore(globalThis.localStorage, creerCoffre());
 const ctx = { store, aller, signaler };
 
 let courant = { cle: null, prep: null, route: null };
@@ -55,7 +57,7 @@ async function afficher() {
     if (cle !== courant.cle) {
       let html, prep = null;
       if (route.ecran === 'bulletin') { prep = await Bulletin.preparer(ctx, route); html = Bulletin.rendre(ctx, prep, route); }
-      else if (route.ecran === 'recherche') html = Recherche.rendre(ctx, route);
+      else if (route.ecran === 'recherche') html = await Recherche.rendre(ctx, route);
       else if (route.ecran === 'gardes') html = Gardes.rendre(ctx, route);
       else html = await Reglages.rendre(ctx);
       if (jeton !== generation) return;
@@ -64,6 +66,7 @@ async function afficher() {
       window.scrollTo(0, 0);
       if (route.ecran === 'recherche') { Recherche.brancher(ctx); await Recherche.actualiser(ctx, route); }
       if (route.ecran === 'reglages') Reglages.brancher(ctx);
+      if (route.ecran === 'gardes') Gardes.brancher(ctx, () => lecture?.x?.id ?? null);
       retourParHistorique = false;
     } else {
       courant.route = route;
@@ -98,7 +101,9 @@ function lirePanneau(route) {
   } else if (route.ecran === 'gardes') {
     document.title = 'Gardés — MajorDoc';
     if (route.fiche) {
-      const liste = Gardes.liste(ctx);
+      // « Suivante » suit le filtre affiché ; une fiche hors filtre reste lisible.
+      let liste = Gardes.visibles(ctx);
+      if (!liste.some((x) => x.id === route.fiche)) liste = Gardes.liste(ctx);
       const rang = liste.findIndex((x) => x.id === route.fiche);
       if (rang < 0) return aller({ ecran: 'gardes' }, { remplacer: true });
       return ouvrirFiche({ liste, rang, mode: 'gardes', date: liste[rang]._jour, aSources: !!liste[rang]._jour });
@@ -224,6 +229,8 @@ function trouver(id) {
 
 function basculerGarde(x) {
   const garde = store.basculerGarde(x);
+  // Première fiche gardée : on demande au navigateur de ne pas effacer le site.
+  if (garde) proteger();
   signaler(garde ? 'Gardée. Retrouvez-la dans « Gardés ».' : 'Retirée des gardés');
   if (courant.route?.ecran === 'gardes' && !garde) {
     // La liste des gardés change de forme : on la redessine.
@@ -285,6 +292,9 @@ document.addEventListener('click', (e) => {
   if (action === 'garder' && lecture) return basculerGarde(lecture.x);
   if (action === 'partager') return partager();
   if (action === 'recharger') { courant.cle = null; return afficher(); }
+  if (action === 'ris-fiche' && lecture) return exporter([lecture.x], titreListe(lecture.x));
+  if (action === 'ris-gardes') return exporter(Gardes.liste(ctx), 'majordoc-gardes');
+  if (action === 'citer' && lecture) return citer(lecture.x);
   const avis = e.target.closest('[data-avis]');
   if (avis) return voter(avis);
   const lu = e.target.closest('[data-lu]');
@@ -311,7 +321,47 @@ defile.addEventListener('toggle', async (e) => {
 
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && document.body.classList.contains('avec-fiche')) quitterFiche();
+  // « / » pour chercher, comme ailleurs sur le web (hors champ de saisie).
+  if (e.key === '/' && !e.metaKey && !e.ctrlKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) {
+    e.preventDefault();
+    if (courant.route?.ecran === 'recherche') $('champ-q')?.focus();
+    else { aller({ ecran: 'recherche' }); setTimeout(() => $('champ-q')?.focus(), 150); }
+  }
 });
+
+/* ---------- références bibliographiques ---------- */
+
+async function exporter(fiches, base) {
+  if (!fiches.length) return signaler('Aucune fiche à exporter');
+  const nom = nomFichier(base);
+  const fichier = new File([ris(fiches)], nom, { type: 'application/x-research-info-systems' });
+  // Sur téléphone, la feuille de partage mène à Fichiers, Zotero ou la messagerie.
+  if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [fichier] })) {
+    try { await navigator.share({ files: [fichier], title: nom }); } catch { /* partage annulé */ }
+    return;
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(fichier);
+  a.download = nom;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  signaler(fiches.length > 1 ? `${fiches.length} références exportées` : 'Référence exportée');
+}
+
+async function citer(x) {
+  const texte = vancouver(x);
+  try { await navigator.clipboard.writeText(texte); signaler('Référence copiée'); return; } catch { /* repli ci-dessous */ }
+  // Presse-papiers refusé : la référence s'affiche, prête à sélectionner.
+  const zone = defile.querySelector('.references');
+  let p = zone?.querySelector('.citation');
+  if (zone && !p) { p = document.createElement('p'); p.className = 'citation'; zone.append(p); }
+  if (!p) return;
+  p.textContent = texte;
+  getSelection()?.selectAllChildren(p);
+  signaler('Référence affichée : sélectionnez-la pour la copier');
+}
 
 /* Glisser vers la gauche : fiche suivante ; vers la droite : précédente. */
 let depart = null;
@@ -357,3 +407,10 @@ if (ancienne) history.replaceState(null, '', location.pathname + adresse(ancienn
 
 window.addEventListener('hashchange', afficher);
 afficher();
+
+// localStorage vidé (Safari, nouveau téléphone restauré…) : les gardés reviennent d'IndexedDB.
+store.restaurerGardes().then((restaures) => {
+  if (!restaures) return;
+  signaler('Vos fiches gardées ont été restaurées');
+  if (courant.route?.ecran === 'gardes') { courant.cle = null; afficher(); }
+});

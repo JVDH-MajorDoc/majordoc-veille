@@ -238,3 +238,19 @@
 .toast.visible { opacity: 1; transform: translate(-50%, 0); }
 
 .chargement { padding: var(--e8) 0; color: var(--encre-3); }
+
+/* ---------- lot C : recherche, gardés, références ---------- */
+mark { background: var(--signal-doux); color: inherit; border-radius: 2px; box-shadow: 0 0 0 1px var(--signal-doux); }
+.extrait { font-size: var(--t-meta); line-height: 1.5; color: var(--encre-2); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.compte { margin: var(--e4) 0 var(--e2); font-size: var(--t-meta); color: var(--encre-3); }
+.champ-recherche input { padding-right: var(--cible); }
+.champ-recherche input::-webkit-search-cancel-button { -webkit-appearance: none; }
+.effacer {
+  position: absolute; right: 0; top: 0; width: var(--cible); height: var(--cible);
+  display: grid; place-items: center; font-size: 1.5rem; line-height: 1; color: var(--encre-3);
+}
+.effacer[hidden] { display: none; }
+.tete-ligne { display: flex; align-items: center; justify-content: space-between; gap: var(--e3); }
+.bouton-petit { min-height: 40px; padding: 0 var(--e3); font-size: var(--t-meta); }
+.references { display: flex; flex-wrap: wrap; gap: 0 var(--e4); }
+.citation { flex-basis: 100%; margin-top: var(--e2); padding: var(--e3); border: 1px dashed var(--filet-fort); border-radius: var(--rayon-petit); font-size: var(--t-meta); user-select: all; -webkit-user-select: all; }

@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import { analyser, adresse, depuisRequete, lienPartage } from '../src/app/js/routeur.js';
 import { ordreDuJour, ficheDuJour, peremption, chercher, reparerThemes } from '../src/app/js/donnees.js';
 import { creerStore } from '../src/app/js/store.js';
-import { esc, lienSur, dateTitre, dateCourte, dateListe, preuve } from '../src/app/js/format.js';
+import { esc, lienSur, dateTitre, dateCourte, dateListe, preuve, surligner, extrait } from '../src/app/js/format.js';
+import { ris, vancouver, auteurs, nomFichier } from '../src/app/js/biblio.js';
 import { carte, fiche, titreListe } from '../src/app/js/gabarits.js';
 import { entreesRecherche } from '../src/build.mjs';
 
@@ -14,7 +15,8 @@ test('routeur : chaque adresse se relit à l’identique', () => {
     { ecran: 'bulletin', date: '2026-12-02' },
     { ecran: 'bulletin', date: '2026-12-02', fiche: 'pmid:123' },
     { ecran: 'bulletin', date: '2026-12-02', fin: true },
-    { ecran: 'recherche', q: 'goitre multinodulaire' },
+    { ecran: 'recherche', q: 'goitre multinodulaire', f: '' },
+    { ecran: 'recherche', q: '', f: 't:Thyroïde' },
     { ecran: 'gardes' },
     { ecran: 'gardes', fiche: 'doi:10.1/x y' },
     { ecran: 'reglages' },
@@ -22,7 +24,8 @@ test('routeur : chaque adresse se relit à l’identique', () => {
   for (const r of routes) assert.deepEqual(analyser(adresse(r)), r.ecran === 'recherche' ? r : { ...r, ...(r.ecran === 'bulletin' && !r.date ? { date: null } : {}) });
   assert.deepEqual(analyser(''), { ecran: 'bulletin', date: null });
   assert.deepEqual(analyser('#/b/pas-une-date'), { ecran: 'bulletin', date: null });
-  assert.deepEqual(analyser('#/recherche'), { ecran: 'recherche', q: '' });
+  assert.deepEqual(analyser('#/recherche'), { ecran: 'recherche', q: '', f: '' });
+  assert.equal(adresse({ ecran: 'recherche', q: '' }), '#/recherche');
 });
 
 test('routeur : les liens de l’ancienne version restent valides', () => {
@@ -171,4 +174,81 @@ test('build : index de recherche, une ligne courte par fiche', () => {
     { id: 'r', d: '2026-12-02', t: 'r', ti: 'Reco', th: 'Diabète', so: 'HAS', tx: 'Change', k: '' },
     { id: 'a', d: '2026-12-02', t: 'a', ti: 'Article', th: 'Os', so: 'BMJ', tx: 'Accroche', k: 'x y' },
   ]);
+});
+
+test('recherche : surlignage sans accents, texte échappé', () => {
+  assert.equal(surligner('Nodules thyroïdiens <b>', 'thyroidien'), 'Nodules <mark>thyroïdien</mark>s &lt;b&gt;');
+  assert.equal(surligner('Dénosumab et ostéonécrose', 'osteonecrose denosumab'), '<mark>Dénosumab</mark> et <mark>ostéonécrose</mark>');
+  assert.equal(surligner('rien', ''), 'rien');
+  const long = 'Début sans intérêt. '.repeat(10) + 'Le tirzépatide réduit les apnées du sommeil chez le patient obèse. ' + 'Fin. '.repeat(30);
+  const e = extrait(long, 'tirzepatide', 120);
+  assert.ok(e.startsWith('…') && e.endsWith('…'));
+  assert.ok(e.includes('tirzépatide'));
+  assert.ok(e.length <= 125);
+  assert.equal(extrait('court', 'x'), 'court');
+});
+
+const article = {
+  id: 'pmid:43111787', pmid: '43111787', doi: '10.1001/jamainternmed.2026.6220', _jour: '2026-12-02', _type: 'article',
+  titre: 'Time Since Last Denosumab Dose and Jaw Osteonecrosis Risk', titre_fr: 'Dénosumab et ostéonécrose',
+  auteurs: 'Kong SH, Jee Y, Oh J, Lee HJ, Kim SH, Park JH, Kim JW', journal: 'JAMA Internal Medicine', journalAbrege: 'JAMA Intern Med',
+  date: '2026-11-30', typeEtude: 'Étude de cohorte', mots_cles: ['ostéonécrose'],
+};
+
+test('RIS : un article importable, champs normalisés, CRLF', () => {
+  const r = ris(article);
+  const lignes = r.split('\r\n');
+  assert.equal(lignes[0], 'TY  - JOUR');
+  assert.ok(lignes.includes('TI  - Time Since Last Denosumab Dose and Jaw Osteonecrosis Risk'));
+  assert.ok(lignes.includes('AU  - Kong, SH'));
+  assert.equal(lignes.filter((l) => l.startsWith('AU  - ')).length, 7);
+  assert.ok(lignes.includes('T2  - JAMA Internal Medicine'));
+  assert.ok(lignes.includes('PY  - 2026'));
+  assert.ok(lignes.includes('DA  - 2026/11/30'));
+  assert.ok(lignes.includes('DO  - 10.1001/jamainternmed.2026.6220'));
+  assert.ok(lignes.includes('AN  - 43111787'));
+  assert.ok(lignes.includes('ER  - '));
+  assert.ok(!/\n(?<!\r)/.test(r.replace(/\r\n/g, '')));
+});
+
+test('RIS : recommandations et lot de fiches', () => {
+  const reco = { id: 'has:1', _type: 'reco', organisme: 'HAS', titreOriginal: 'Stratégie\nthérapeutique du DT2', date: '2026-11-29', lien: 'https://www.has-sante.fr/x' };
+  const r = ris([article, reco]);
+  assert.equal((r.match(/^TY {2}- /gm) ?? []).length, 2);
+  assert.ok(r.includes('TY  - GEN'));
+  assert.ok(r.includes('TI  - Stratégie thérapeutique du DT2'));
+  assert.ok(r.includes('UR  - https://www.has-sante.fr/x'));
+  assert.equal(nomFichier('Dénosumab : risque !', '2026-12-02'), 'denosumab-risque-2026-12-02.ris');
+});
+
+test('Vancouver : six auteurs puis et al, DOI et PMID', () => {
+  assert.equal(vancouver(article),
+    'Kong SH, Jee Y, Oh J, Lee HJ, Kim SH, Park JH, et al. Time Since Last Denosumab Dose and Jaw Osteonecrosis Risk. JAMA Intern Med. 2026. doi:10.1001/jamainternmed.2026.6220. PMID: 43111787.');
+  assert.deepEqual(auteurs({ auteurs: 'A B, C D, et al.' }), ['A B', 'C D']);
+  assert.equal(vancouver({ auteurs: 'A B, et al.', titre: 'T?', journalAbrege: 'J', date: '2025-01-01' }), 'A B, et al. T? J. 2025.');
+});
+
+function coffreMemoire(initial = null) {
+  let v = initial;
+  return { lire: async () => v, ecrire: async (x) => { v = structuredClone(x); }, get valeur() { return v; } };
+}
+
+test('gardés : localStorage vidé, IndexedDB les restaure', async () => {
+  const coffre = coffreMemoire({ g1: { id: 'g1', _gardeLe: '2026-12-01' } });
+  const s = stockageMemoire();
+  const store = creerStore(s, coffre);
+  assert.equal(store.gardes().length, 0);
+  assert.equal(await store.restaurerGardes(), true);
+  assert.equal(store.gardes()[0].id, 'g1');
+  assert.ok(JSON.parse(s.m.get('md.gardes')).g1);
+});
+
+test('gardés : localStorage fait foi quand il existe (l’ancienne version y écrit)', async () => {
+  const coffre = coffreMemoire({ ancien: { id: 'ancien' } });
+  const store = creerStore(stockageMemoire({ 'md.gardes': '{}' }), coffre);
+  assert.equal(await store.restaurerGardes(), false);
+  assert.deepEqual(coffre.valeur, {});
+  store.basculerGarde({ id: 'n' });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.ok(coffre.valeur.n);
 });
