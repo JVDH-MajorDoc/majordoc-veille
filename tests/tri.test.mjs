@@ -94,6 +94,26 @@ test('le seuil s’applique tel quel', () => {
   assert.deepEqual(r.map((x) => x.id), ['b']);
 });
 
+test('le profil adulte réévalue les anciens verdicts et garde le suivi adulte', async () => {
+  const inedits = [art('acidocetose-pediatrique', 12), art('suivi-turner-adulte', 11), art('incertain', 10)];
+  const verdicts = { 'acidocetose-pediatrique': { pertinence: 5 } };
+  const reglages = { profil: 'endocrinologie_adulte' };
+  const juger = async () => ({
+    verdicts: [
+      { n: 1, pertinence: 5, applicabilite: 'pediatrie_seule' },
+      { n: 2, pertinence: 4, applicabilite: 'transition_ou_suivi_adulte' },
+      { n: 3, pertinence: 4, applicabilite: 'incertaine' },
+    ],
+  });
+  const r = await trier({ inedits, verdicts, reglages, juger });
+  assert.equal(r.relus, 3);
+  assert.deepEqual(r.eligibles.map((a) => a.id), ['suivi-turner-adulte']);
+  assert.equal(verdicts['acidocetose-pediatrique'].pertinence, 2);
+  const suivant = await trier({ inedits, verdicts, reglages, juger });
+  assert.equal(suivant.relus, 0);
+  assert.deepEqual(suivant.eligibles.map((a) => a.id), ['suivi-turner-adulte']);
+});
+
 // ——— Texte intégral ——————————————————————————————————————————————————————
 
 const long = 'Lorem ipsum dolor sit amet. '.repeat(40);

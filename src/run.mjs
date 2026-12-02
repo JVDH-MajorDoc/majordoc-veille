@@ -27,6 +27,7 @@ import { exemplesAvis } from './avis.mjs';
 import { redigerSynthese } from './synthese.mjs';
 import { synthetiser } from './voix.mjs';
 import { notifierEdito } from './notifier.mjs';
+import { notifierPush } from './push.mjs';
 import { historique, detecterChute, fenetreDeRattrapage, faireUneReprise } from './anomalies.mjs';
 import { spawn } from 'node:child_process';
 import { DIGEST_DEMO } from './demo.mjs';
@@ -349,8 +350,12 @@ async function main() {
     resultatTri = await trier({ inedits, verdicts, reglages: config.triage, exemples });
     if (resultatTri.degrade) {
       problemeTri = resultatTri.raison ?? 'raison inconnue';
-      console.warn(`\n  ! Tri clinique indisponible (${problemeTri}) — classement seul pour aujourd'hui.`);
-      resultatTri = null;
+      if (config.triage?.profil === 'endocrinologie_adulte') {
+        console.warn(`\n  ! Tri clinique indisponible (${problemeTri}) — seuls les articles déjà validés pour le profil adulte restent éligibles.`);
+      } else {
+        console.warn(`\n  ! Tri clinique indisponible (${problemeTri}) — classement seul pour aujourd'hui.`);
+        resultatTri = null;
+      }
     } else {
       console.log(`\n  Tri clinique : ${resultatTri.relus} article(s) relus · ${resultatTri.eligibles.length} méritent une fiche · ${resultatTri.usd.toFixed(3)} $` +
         (resultatTri.raison ? ` · lot(s) en échec : ${resultatTri.raison}` : ''));
@@ -376,7 +381,8 @@ async function main() {
         console.log(`      ${r.lien}\n`);
       });
     }
-    console.log('\n  Sélection (mode --dry-run, aucun appel IA) :\n');
+    const modeAudit = avecTri ? 'tri clinique avec IA' : 'sans appel IA';
+    console.log(`\n  Sélection (mode --dry-run, ${modeAudit}) :\n`);
     retenus.forEach((a, i) => {
       console.log(`  ${String(i + 1).padStart(2)}. [${a.score.toFixed(1)}]  ${a.pertinence ? `pertinence ${a.pertinence}/5 · ` : ''}${a.theme} · ${a.typeEtude}`);
       console.log(`      ${a.titre.slice(0, 108)}`);
@@ -528,6 +534,7 @@ async function main() {
 
   const fichesArticles = aplatir(resultats);
   const fichesRecos = aplatirRecos(recos);
+  if (edito && fichesArticles.length) edito.article_prioritaire = fichesArticles[0].id;
 
   // Lecture vocale : un MP3 par fiche, s'il y a de quoi les fabriquer. Facultatif,
   // sans effet de bord — en cas d'absence de Piper le board lira avec la voix du
@@ -581,6 +588,7 @@ async function main() {
 
   // La veille est en ligne : on peut l'annoncer. Pas d'édito, pas de
   // notification — un matin sans nouveauté n'a pas à faire vibrer un téléphone.
+  if (!o.sortie) await notifierPush({ racine: RACINE, digest });
   await notifierEdito({
     adresse: process.env.NOTIF_NTFY, url: process.env.MAJORDOC_URL || null,
     edito, nbArticles: resultats.length, nbRecos: recos.length,

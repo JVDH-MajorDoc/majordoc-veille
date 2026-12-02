@@ -19,6 +19,8 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { traiterPush } from './push.mjs';
+
 const VALEURS = new Set(['utile', 'hors_sujet']);
 const TAILLE_MAX_CORPS = 1024;
 const TAILLE_MAX_JOURNAL = 4 * 1024 * 1024;
@@ -116,6 +118,7 @@ export function creerServeur({ racine, dossierData = path.join(racine, 'site', '
 
   return http.createServer((req, res) => {
     const fin = (code) => { res.writeHead(code).end(); };
+    if (req.url.startsWith('/api/push/')) return void traiterPush(req, res, racine);
     if (req.method !== 'POST' || req.url !== '/api/avis') return fin(404);
     if (!/^application\/json/.test(req.headers['content-type'] ?? '')) return fin(415);
     // Un autre site ne doit pas pouvoir faire voter le navigateur d'un lecteur.

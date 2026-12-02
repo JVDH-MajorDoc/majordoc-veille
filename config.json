@@ -9,6 +9,7 @@
   "triage": {
     "commentaire": "Tri clinique : un modèle rapide relit les meilleurs candidats du classement, et seuls ceux dont la pertinence atteint le seuil reçoivent une fiche. Le nombre de fiches du jour varie donc, sous le plafond max_articles_resumes. actif=false revient au classement seul. Voir src/triage.mjs.",
     "actif": true,
+    "profil": "endocrinologie_adulte",
     "modele": "claude-haiku-5-5",
     "candidats": 60,
     "seuil": 3

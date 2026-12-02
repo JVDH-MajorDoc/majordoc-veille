@@ -10,7 +10,7 @@
 // qui passe inaperçu.
 
 /** Champs de la fiche susceptibles de porter des chiffres. */
-const CHAMPS_ARTICLE = ['accroche', 'methode', 'resultats', 'conclusion', 'pour_la_pratique', 'limites'];
+const CHAMPS_ARTICLE = ['accroche', 'resume_etude', 'methode', 'resultats', 'conclusion', 'pour_la_pratique', 'limites'];
 const CHAMPS_RECO = ['accroche', 'ce_qui_change', 'points_cles', 'population', 'pour_la_pratique'];
 
 /**

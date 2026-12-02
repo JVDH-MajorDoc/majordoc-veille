@@ -57,6 +57,10 @@ export async function construire({ racine, digest, sortie, inline = false, jours
   // l'appareil où la veille se lit le plus souvent.
   const icone = path.join(theme, 'apple-touch-icon.png');
   if (existsSync(icone)) await copyFile(icone, path.join(assets, 'apple-touch-icon.png'));
+  for (const f of ['manifest.webmanifest', 'sw.js']) {
+    const source = path.join(theme, f);
+    if (existsSync(source)) await copyFile(source, path.join(site, f));
+  }
   await writeFile(path.join(site, '.htaccess'), HTACCESS);
   await writeFile(path.join(site, 'robots.txt'), 'User-agent: *\nDisallow: /\n');
 
@@ -240,9 +244,12 @@ export function aplatir(resultats) {
       ...(article.texteIntegral ? { texteLu: true } : {}),
       liens: article.liens,
       score: article.score,
+      ...(article.pertinence != null ? { pertinence: article.pertinence } : {}),
+      ...(article.motifPertinence ? { motifPertinence: article.motifPertinence } : {}),
       ...fiche,
     }))
-    .sort((a, b) => (b.interet ?? 0) - (a.interet ?? 0) || (b.score ?? 0) - (a.score ?? 0));
+    .sort((a, b) => (b.pertinence ?? b.interet ?? 0) - (a.pertinence ?? a.interet ?? 0)
+      || (b.interet ?? 0) - (a.interet ?? 0) || (b.score ?? 0) - (a.score ?? 0));
 }
 
 export { existsSync };

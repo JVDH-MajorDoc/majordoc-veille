@@ -61,6 +61,10 @@ retablir() {
     printf '\n\033[1m  Retour à la version précédente (%s).\033[0m\n' "$SAUVEGARDE" >&2
     rm -rf "$CIBLE/src" "$CIBLE/tests" "$CIBLE/deploy"
     cp -a "$SAUVEGARDE/." "$CIBLE/" && chown -R "$UTILISATEUR:$UTILISATEUR" "$CIBLE"
+    if [ -f "$SAUVEGARDE/package-lock.json" ]; then
+      (cd "$CIBLE" && sudo_majordoc npm ci --omit=dev --ignore-scripts) || true
+    fi
+    systemctl restart majordoc-avis.service 2>/dev/null || true
   fi
   relancer_timer
 }
@@ -72,7 +76,7 @@ systemctl stop majordoc.timer 2>/dev/null || echo "     (timer déjà arrêté)"
 dire "2/6  Sauvegarde du code en place → $SAUVEGARDE"
 # Le site publié et les données pèsent : on ne sauvegarde que ce qu'on remplace.
 mkdir -p "$SAUVEGARDE"
-for x in src tests deploy package.json README.md INSTALLATION.md config.json; do
+for x in src tests deploy package.json package-lock.json README.md INSTALLATION.md config.json; do
   [ -e "$CIBLE/$x" ] && cp -a "$CIBLE/$x" "$SAUVEGARDE/"
 done
 echo "     Retour en arrière, si besoin plus tard :"
@@ -83,10 +87,13 @@ COPIE_FAITE=1
 rm -rf "$CIBLE/src" "$CIBLE/tests" "$CIBLE/deploy"
 cp -a "$SOURCE/src" "$SOURCE/deploy" "$CIBLE/"
 [ -d "$SOURCE/tests" ] && cp -a "$SOURCE/tests" "$CIBLE/"
-for f in package.json README.md INSTALLATION.md; do
+for f in package.json package-lock.json README.md INSTALLATION.md; do
   [ -f "$SOURCE/$f" ] && cp -a "$SOURCE/$f" "$CIBLE/"
 done
 chown -R "$UTILISATEUR:$UTILISATEUR" "$CIBLE"
+if [ -f "$CIBLE/package-lock.json" ]; then
+  (cd "$CIBLE" && sudo_majordoc npm ci --omit=dev --ignore-scripts)
+fi
 echo "     config.json, .env et data/ n'ont pas été touchés."
 
 dire "4/6  Réglages nouveaux dans l'archive"

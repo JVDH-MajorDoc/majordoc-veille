@@ -342,6 +342,7 @@ auto-hébergées — aucun appel à un CDN, donc aucune donnée de navigation qu
 - **Partager** — sur iPhone, la feuille de partage d'iOS (Messages, WhatsApp, Mail) :
   titre, accroche et lien de l'article, avec la mention que la fiche est rédigée
   automatiquement. Ailleurs, le texte est copié, prêt à coller.
+- **Articles prioritaires sur iPhone** — dans la veille ajoutée à l’écran d’accueil, ouvrir Mes réglages, choisir les thèmes et activer les alertes. Une alerte au plus par jour, réservée aux fiches prioritaires dont les chiffres ont passé le contrôle. Elle ouvre directement la fiche.
 - **Notification du matin** (facultative) — l'édito part sur les téléphones abonnés
   au sujet ntfy du cabinet ; la toucher ouvre le board. `NOTIF_NTFY` dans `.env`.
 - **Mis de côté** — le signet range une fiche dans une vue à part, avec son contenu

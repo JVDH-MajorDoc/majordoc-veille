@@ -59,7 +59,7 @@ export async function fichesDeLaSemaine(dossierData, date, { jours = 7 } = {}) {
     for (const a of d.articles ?? []) {
       fiches.push({
         id: a.id, jour: j, titre: a.titre_fr || a.titre, accroche: a.accroche, source: a.journalAbrege || a.journal,
-        interet: a.interet ?? 0, lien: a.liens?.doi || a.liens?.pubmed || null,
+        interet: a.pertinence ?? a.interet ?? 0, lien: a.liens?.doi || a.liens?.pubmed || null,
       });
     }
     for (const r of d.recos ?? []) {
