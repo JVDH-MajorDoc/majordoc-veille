@@ -301,8 +301,11 @@ Pour mettre en ligne :
 
 - **[INSTALLATION.md](INSTALLATION.md)** — la procédure pas à pas sur un CT Proxmox,
   du conteneur vide au HTTPS qui se met à jour tout seul. C'est le document à suivre.
-- **[DEPLOIEMENT.md](DEPLOIEMENT.md)** — les autres cas : hébergement mutualisé
-  Infomaniak par FTP, génération locale et publication à distance.
+- Les autres cas se règlent avec deux scripts commentés :
+  **[deploy/envoyer.sh](deploy/envoyer.sh)** publie le site généré en local vers un
+  hébergement distant (SSH, ou FTP pour un mutualisé comme Infomaniak), et
+  **[deploy/planifier-en-local.sh](deploy/planifier-en-local.sh)** programme la
+  génération quotidienne sur un Mac ou un Linux.
 
 ---
 
