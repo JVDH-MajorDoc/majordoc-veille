@@ -1,8 +1,9 @@
 // Réglages propres à cet appareil. Aucun champ libre : rien de ce qui est
 // réglé ici ne concerne un patient.
 
-import { esc, dateLongue } from '../format.js';
+import { esc, dateLongue, pluriel } from '../format.js';
 import { chargerIndex, chargerJour } from '../donnees.js';
+import { estProtege } from '../coffre.js';
 
 const segments = (cle, valeur, options) => `<div class="segments" role="group">` +
   options.map(([v, mot]) => `<button type="button" data-regler="${cle}" data-valeur="${v}" aria-pressed="${v === valeur}">${mot}</button>`).join('') + '</div>';
@@ -16,6 +17,8 @@ export async function rendre(ctx) {
     if (dernier) themes = (await chargerJour(dernier)).themes ?? [];
   } catch { /* hors ligne : on règle le reste */ }
   const suivis = ctx.store.suivis();
+  const nbGardes = ctx.store.gardes().length;
+  const protege = await estProtege();
 
   return '<div id="reglages"><header class="ecran-tete"><h1 class="ecran-titre">Réglages</h1><p class="meta">Pour cet appareil</p></header>' +
     '<section class="reglage"><h2>Apparence</h2>' +
@@ -29,6 +32,12 @@ export async function rendre(ctx) {
       '</div></section>' : '') +
     '<section class="reglage"><h2>Alertes du matin</h2>' +
       '<p>Les notifications se règlent encore dans la version actuelle de MajorDoc : <a href="../">l’ouvrir</a>, puis « Alertes ».</p></section>' +
+    '<section class="reglage"><h2>Mes données</h2>' +
+      '<p>Fiches lues, gardées et réglages restent sur cet appareil : rien n’est envoyé, hormis les avis donnés sur les fiches.' +
+      (protege === true ? ' Le navigateur s’est engagé à ne pas les effacer de lui-même.' : protege === false
+        ? ' Sur iPhone, ajouter MajorDoc à l’écran d’accueil les protège de l’effacement automatique de Safari.' : '') + '</p>' +
+      (nbGardes ? `<button type="button" class="bouton" data-action="ris-gardes">Exporter mes ${pluriel(nbGardes, 'fiche gardée', 'fiches gardées')} (RIS)</button>` : '') +
+    '</section>' +
     '<section class="reglage"><h2>À propos</h2><div class="texte-apropos">' +
       `<p>Veille bibliographique${index?.specialite ? ' en ' + esc(index.specialite.toLowerCase()) : ''}, résumée en français à partir des résumés publiés et, quand il est libre, du texte intégral.</p>` +
       (index?.misAJour ? `<p>Dernière publication : ${esc(dateLongue(index.misAJour.slice(0, 10)))}.</p>` : '') +

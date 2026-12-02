@@ -14,8 +14,16 @@ function stockageTolerant(stockage) {
   };
 }
 
-export function creerStore(stockage = globalThis.localStorage) {
+/**
+ * `coffre` (facultatif) garde une seconde copie des fiches gardées, dans
+ * IndexedDB (cf. coffre.js). localStorage reste la référence tant que
+ * l'ancienne version le lit et l'écrit aussi : le coffre ne sert qu'à
+ * restaurer les gardés quand localStorage a été vidé.
+ */
+export function creerStore(stockage = globalThis.localStorage, coffre = null) {
   const S = stockageTolerant(stockage);
+  let gardesEnLocal = false;
+  try { gardesEnLocal = stockage?.getItem('md.gardes') != null; } catch { /* stockage refusé */ }
   const ecouteurs = new Set();
 
   const gardesBrut = S.lire('md.gardes', {});
@@ -50,8 +58,23 @@ export function creerStore(stockage = globalThis.localStorage) {
       if (this.estGarde(fiche.id)) delete etat.gardes[fiche.id];
       else etat.gardes[fiche.id] = { ...fiche, _gardeLe: new Date().toISOString().slice(0, 10) };
       S.ecrire('md.gardes', etat.gardes);
+      coffre?.ecrire(etat.gardes).catch(() => {});
       prevenir('gardes');
       return this.estGarde(fiche.id);
+    },
+    /** À appeler une fois au démarrage. Vrai si des gardés ont été restaurés. */
+    async restaurerGardes() {
+      if (!coffre) return false;
+      let copie;
+      try { copie = await coffre.lire(); } catch { return false; }
+      if (!gardesEnLocal && copie && Object.keys(copie).length) {
+        etat.gardes = copie;
+        S.ecrire('md.gardes', copie);
+        prevenir('gardes');
+        return true;
+      }
+      coffre.ecrire(etat.gardes).catch(() => {});
+      return false;
     },
     gardes() {
       return Object.values(etat.gardes).filter((g) => !g._partiel)
