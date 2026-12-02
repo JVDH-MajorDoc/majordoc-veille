@@ -23,13 +23,27 @@ const AVIS_POSSIBLE = /^https?:$/.test(location.protocol) && 'fetch' in window;
 const PARTAGE_POSSIBLE = !!(navigator.share || navigator.clipboard?.writeText);
 
 const store = creerStore(globalThis.localStorage, creerCoffre());
-const ctx = { store, aller, signaler, carteInstallation };
+const ctx = { store, aller, signaler, carteAccueil };
 
-/** Sur l'accueil, tant qu'elle n'a pas dit « Plus tard » : installer l'application. */
-function carteInstallation() {
-  let refus = null;
-  try { refus = localStorage.getItem('md.installation'); } catch { /* rien */ }
-  if (refus || !N.installationProposable()) return '';
+const lireCle = (cle) => { try { return localStorage.getItem(cle); } catch { return 'indisponible'; } };
+
+/**
+ * Une carte au plus sur l'accueil : d'abord, pour qui lisait l'ancienne
+ * présentation, ce qui a changé ; ensuite, tant qu'elle n'a pas dit
+ * « Plus tard », l'installation de l'application.
+ */
+function carteAccueil() {
+  const habituee = store.etat.lus.size > 0 || store.gardes().length > 0;
+  if (habituee && !lireCle('md.bienvenue')) {
+    return '<section class="installation bienvenue" aria-labelledby="bienvenue-titre">' +
+      '<h2 id="bienvenue-titre">MajorDoc change de présentation</h2>' +
+      '<p>Les mêmes bulletins, rangés autrement : les priorités d’abord, une fiche à la fois, « Suivante » pour enchaîner. ' +
+      'Vos fiches lues et gardées, vos réglages et l’alerte du matin ont suivi.</p>' +
+      '<p>L’ancienne présentation reste ouverte quelque temps, depuis Réglages.</p>' +
+      '<button type="button" class="bouton" data-action="bienvenue-vu">Compris</button>' +
+      '</section>';
+  }
+  if (lireCle('md.installation') || !N.installationProposable()) return '';
   return guideInstallation({ ios: N.estIOS(), invite: N.inviteDisponible(), gardes: store.gardes().length, fermable: true });
 }
 
@@ -187,9 +201,15 @@ function quitterFiche() {
   aller(r.ecran === 'gardes' ? { ecran: 'gardes' } : { ecran: 'bulletin', date: r.date ?? null }, { remplacer: true });
 }
 
+const deuxColonnes = matchMedia('(min-width: 900px)');
+
 function marquerActive(id) {
   vue.querySelectorAll('[aria-current="true"]').forEach((a) => a.removeAttribute('aria-current'));
-  if (id) vue.querySelector(`[data-id="${CSS.escape(id)}"] > a`)?.setAttribute('aria-current', 'true');
+  const a = id ? vue.querySelector(`[data-id="${CSS.escape(id)}"] > a`) : null;
+  if (!a) return;
+  a.setAttribute('aria-current', 'true');
+  // En deux colonnes, la liste suit la lecture : la fiche ouverte reste en vue.
+  if (deuxColonnes.matches) a.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 }
 
 function majBoutonGarder() {
@@ -307,9 +327,15 @@ document.addEventListener('click', (e) => {
     document.querySelector('.vue .installation')?.remove();
     return signaler('Le guide reste dans Réglages');
   }
+  if (action === 'bienvenue-vu') {
+    try { localStorage.setItem('md.bienvenue', 'vu'); } catch { /* rien */ }
+    document.querySelector('.vue .bienvenue')?.remove();
+    return;
+  }
   if (action === 'ris-fiche' && lecture) return exporter([lecture.x], titreListe(lecture.x));
   if (action === 'ris-gardes') return exporter(Gardes.liste(ctx), 'majordoc-gardes');
   if (action === 'citer' && lecture) return citer(lecture.x);
+  if (action === 'imprimer') return window.print();
   const avis = e.target.closest('[data-avis]');
   if (avis) return voter(avis);
   const lu = e.target.closest('[data-lu]');
@@ -334,14 +360,48 @@ defile.addEventListener('toggle', async (e) => {
   p.textContent = sources[d.dataset.id] || 'Le résumé d’origine n’est pas disponible pour cette fiche.';
 }, true);
 
+/** Fiche précédente (-1) ou suivante (+1), comme le glissé au téléphone. */
+function voisine(sens) {
+  if (!lecture) return false;
+  const { liste, rang, mode, date } = lecture;
+  if (sens > 0) {
+    const lien = suite.querySelector('a[data-remplacer]');
+    if (lien) location.replace(lien.getAttribute('href'));
+    return !!lien;
+  }
+  if (rang <= 0) return false;
+  const avant = liste[rang - 1];
+  location.replace(lienDe(mode, avant._jour ?? date, avant.id));
+  return true;
+}
+
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && document.body.classList.contains('avec-fiche')) quitterFiche();
+  // Au clavier : j / → pour la suivante, k / ← pour la précédente.
+  const saisie = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable;
+  if (lecture && !saisie && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+    const sens = { j: 1, ArrowRight: 1, k: -1, ArrowLeft: -1 }[e.key];
+    if (sens && voisine(sens)) { e.preventDefault(); return; }
+  }
   // « / » pour chercher, comme ailleurs sur le web (hors champ de saisie).
   if (e.key === '/' && !e.metaKey && !e.ctrlKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) {
     e.preventDefault();
     if (courant.route?.ecran === 'recherche') $('champ-q')?.focus();
     else { aller({ ecran: 'recherche' }); setTimeout(() => $('champ-q')?.focus(), 150); }
   }
+});
+
+/* ---------- impression ---------- */
+
+// Sur papier, tout se lit : les sections repliées s'ouvrent le temps d'imprimer.
+let ouvertesPourImprimer = [];
+window.addEventListener('beforeprint', () => {
+  ouvertesPourImprimer = [...defile.querySelectorAll('details.replie:not([open]):not([data-sources])')];
+  ouvertesPourImprimer.forEach((d) => { d.open = true; });
+});
+window.addEventListener('afterprint', () => {
+  ouvertesPourImprimer.forEach((d) => { d.open = false; });
+  ouvertesPourImprimer = [];
 });
 
 /* ---------- références bibliographiques ---------- */
@@ -393,14 +453,7 @@ defile.addEventListener('touchend', (e) => {
   depart = null;
   if (!rapide || Math.abs(dx) < 70 || Math.abs(dx) < 2 * Math.abs(dy)) return;
   if (getSelection()?.toString()) return;
-  const { liste, rang, mode, date } = lecture;
-  if (dx < 0) {
-    const lien = suite.querySelector('a[data-remplacer]');
-    if (lien) location.replace(lien.getAttribute('href'));
-  } else if (rang > 0) {
-    const avant = liste[rang - 1];
-    location.replace(lienDe(mode, avant._jour ?? date, avant.id));
-  }
+  voisine(dx < 0 ? 1 : -1);
 }, { passive: true });
 
 /* ---------- message éphémère ---------- */

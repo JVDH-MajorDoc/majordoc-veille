@@ -53,7 +53,7 @@ test('une seule alerte, pour une fiche prioritaire vérifiée d’un thème choi
   await notifierPush(options);
   await notifierPush(options);
   assert.equal(livraisons.length, 1);
-  assert.equal(livraisons[0].url, './?jour=' + digest.date + '&article=pmid%3A123');
+  assert.equal(livraisons[0].url, './v2/#/b/' + digest.date + '/f/pmid%3A123');
   assert.equal((await fetch(base + 'abonnement', { method: 'DELETE', headers })).status, 204);
   await notifierPush({ ...options, digest: { ...digest, date: '2099-01-01' } });
   assert.equal(livraisons.length, 1);
@@ -114,11 +114,11 @@ test('heure de Paris et jour de Paris, été comme hiver', () => {
   assert.equal(jourParis(new Date('2026-12-02T23:30:00Z')), '2026-12-03');
 });
 
-test('message de l’ancienne version inchangé', () => {
+test('abonnement pris avec l’ancienne version : même message que la v2', () => {
   const m = messagePush({}, { date: '2026-12-02' }, [ficheV2, { ...ficheV2, id: 'x' }]);
-  assert.equal(m.titre, 'MajorDoc · Diabète');
-  assert.equal(m.texte, 'Tirzépatide et apnée (+1)');
-  assert.equal(m.url, './?jour=2026-12-02&article=pmid%3A9');
+  assert.equal(m.titre, 'Bulletin du mercredi 2 décembre');
+  assert.equal(m.texte, '2 à lire en priorité\nTirzépatide et apnée');
+  assert.equal(m.url, './v2/#/b/2026-12-02/f/pmid%3A9');
 });
 
 test('alertes du jour : seulement le bulletin publié aujourd’hui, jamais la démo', async (t) => {

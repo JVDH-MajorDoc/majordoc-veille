@@ -2,7 +2,8 @@
 //
 // Produit un dossier `site/` prêt à déposer sur un serveur web :
 //
-//   site/index.html
+//   site/index.html                    renvoie vers la v2 (site/v2/, cf. construireV2)
+//   site/ancienne.html                 l'ancienne version, toujours servie
 //   site/assets/{app.css, app.js, favicon.svg, fonts/*.woff2}
 //   site/data/index.json               liste des journées disponibles
 //   site/data/AAAA-MM-JJ.json          une journée
@@ -46,12 +47,12 @@ export async function construire({ racine, digest, sortie, inline = false, jours
 
   await writeFile(path.join(assets, 'app.css'), css);
   await writeFile(path.join(assets, 'app.js'), js);
-  await writeFile(
-    path.join(site, 'index.html'),
-    (await readFile(path.join(theme, 'index.html'), 'utf8'))
-      .replace('href="assets/app.css"', `href="assets/app.css?v=${empreinte(css)}"`)
-      .replace('src="assets/app.js"', `src="assets/app.js?v=${empreinte(js)}"`)
-  );
+  // L'ancienne version reste servie, sous ancienne.html : mêmes ressources,
+  // mêmes données, mêmes réglages (localStorage est partagé).
+  const ancienne = (await readFile(path.join(theme, 'index.html'), 'utf8'))
+    .replace('href="assets/app.css"', `href="assets/app.css?v=${empreinte(css)}"`)
+    .replace('src="assets/app.js"', `src="assets/app.js?v=${empreinte(js)}"`);
+  await writeFile(path.join(site, 'ancienne.html'), ancienne);
   await writeFile(path.join(assets, 'favicon.svg'), FAVICON);
   // Icône d'écran d'accueil iOS/iPadOS : la porte d'entrée sans friction sur
   // l'appareil où la veille se lit le plus souvent.
@@ -121,7 +122,9 @@ export async function construire({ racine, digest, sortie, inline = false, jours
   // Index de recherche de la v2 : une ligne courte par fiche, plutôt que de
   // télécharger toutes les journées pour chercher un mot.
   await writeFile(path.join(data, 'recherche.json'), JSON.stringify({ fiches: recherche }));
-  await construireV2(racine, site);
+  // L'adresse du site ouvre la v2 ; sans elle (src/app absent), l'ancienne.
+  const v2 = await construireV2(racine, site);
+  await writeFile(path.join(site, 'index.html'), v2 ? REDIRECTION : ancienne);
 
   // 4. Fichier autonome facultatif
   let fichierInline = null;
@@ -147,7 +150,7 @@ export function entreesRecherche(d) {
 }
 
 /**
- * La v2 (src/app) est servie sous /v2/, à côté de la version actuelle. Modules
+ * La v2 (src/app) est servie sous /v2/ ; la racine du site y renvoie. Modules
  * natifs sans outil de build : une table d'import donne à chaque fichier une
  * adresse suffixée de son empreinte, pour que le cache d'un mois ne fige rien.
  */
@@ -211,6 +214,31 @@ async function autonome({ theme, digest }) {
       () => '/*__DATA__*/' + JSON.stringify(digest).replace(/<\/script/gi, '<\\/script') + '/*__FIN__*/'
     );
 }
+
+/**
+ * La page d'accueil du site renvoie vers la v2 (servie sous /v2/, d'où elle
+ * atteint ../data, ../api et ../sw.js). La requête et le fragment suivent :
+ * les liens partagés et les alertes déjà envoyées (./?jour=…&article=…)
+ * ouvrent la bonne fiche, l'icône d'écran d'accueil aussi.
+ */
+const REDIRECTION = `<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>MajorDoc</title>
+<meta name="robots" content="noindex" />
+<meta name="color-scheme" content="light dark" />
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml" />
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png" />
+<link rel="manifest" href="manifest.webmanifest" />
+<script>location.replace('v2/' + location.search + location.hash);</script>
+</head>
+<body>
+<p><a href="v2/">Ouvrir MajorDoc</a></p>
+</body>
+</html>
+`;
 
 const FAVICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
   <rect width="32" height="32" rx="5" fill="#16324a"/>

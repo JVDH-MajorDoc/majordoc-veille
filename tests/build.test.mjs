@@ -98,3 +98,15 @@ test('aplatir n’invente pas de rang quand le classement n’en a pas mis', () 
   const [a] = aplatir([{ article: { id: '1', titre: 't' }, fiche: {} }]);
   assert.equal(a.rangRevue, null);
 });
+
+test('bascule : la racine ouvre la v2, l’ancienne présentation reste servie', async () => {
+  const sortie = await bati(digestType());
+  const accueil = await readFile(path.join(sortie, 'index.html'), 'utf8');
+  // La requête et le fragment suivent : liens partagés et alertes déjà envoyées.
+  assert.match(accueil, /location\.replace\('v2\/' \+ location\.search \+ location\.hash\)/);
+  assert.match(accueil, /<a href="v2\/">/);
+  const ancienne = await readFile(path.join(sortie, 'ancienne.html'), 'utf8');
+  assert.match(ancienne, /assets\/app\.js\?v=[0-9a-f]{8}/);
+  assert.ok(existsSync(path.join(sortie, 'v2', 'index.html')));
+  assert.match(await readFile(path.join(sortie, 'v2', 'index.html'), 'utf8'), /<script type="importmap">/);
+});

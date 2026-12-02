@@ -18,3 +18,8 @@ audition/
 
 node_modules/
 .DS_Store
+
+# Tests de bout en bout (npm run e2e) : site de démonstration et rapports
+.e2e-site/
+test-results/
+playwright-report/
