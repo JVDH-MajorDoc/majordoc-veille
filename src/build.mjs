@@ -97,6 +97,7 @@ export async function construire({ racine, digest, sortie, inline = false, jours
   }
 
   const jours = [];
+  const recherche = [], vus = new Set();
   for (const f of (conservation > 0 ? fichiers.filter((f) => f.slice(0, 10) >= new Date(Date.now() - conservation * 86400000).toISOString().slice(0, 10)) : fichiers)) {
     if (joursIndex > 0 && jours.length >= joursIndex) break;
     const d = JSON.parse(await readFile(path.join(data, f), 'utf8'));
@@ -104,11 +105,18 @@ export async function construire({ racine, digest, sortie, inline = false, jours
     // Sans édito (journée vide), le panneau des archives affichait « Veille du
     // jour » sur toute une série de jours calmes : indistincts, donc illisibles.
     jours.push({ date: d.date, titre: d.edito?.titre ?? (nb + nbRecos === 0 ? 'Rien de neuf ce jour-là' : null), nb, recos: nbRecos });
+    // Une même fiche peut reparaître un autre jour : seule la plus récente compte.
+    for (const e of entreesRecherche(d)) if (!vus.has(e.id)) { vus.add(e.id); recherche.push(e); }
   }
   await writeFile(
     path.join(data, 'index.json'),
     JSON.stringify({ specialite: digest?.specialite ?? jours[0]?.specialite ?? '', misAJour: new Date().toISOString(), jours }, null, 2)
   );
+
+  // Index de recherche de la v2 : une ligne courte par fiche, plutôt que de
+  // télécharger toutes les journées pour chercher un mot.
+  await writeFile(path.join(data, 'recherche.json'), JSON.stringify({ fiches: recherche }));
+  await construireV2(racine, site);
 
   // 4. Fichier autonome facultatif
   let fichierInline = null;
@@ -118,6 +126,59 @@ export async function construire({ racine, digest, sortie, inline = false, jours
   }
 
   return { site, jours: jours.length, inline: fichierInline };
+}
+
+/** Ce que la recherche de la v2 sait d'une fiche (cf. src/app/js/donnees.js). */
+export function entreesRecherche(d) {
+  const ligne = (x, t) => ({
+    id: x.id, d: d.date, t,
+    ti: t === 'r' ? (x.titre_court || x.titreOriginal || '') : (x.titre_court || x.titre_fr || x.titre || ''),
+    th: x.theme ?? '',
+    so: t === 'r' ? (x.organisme ?? '') : (x.journalAbrege || x.journal || ''),
+    tx: x.ce_qui_change || x.accroche || '',
+    k: (x.mots_cles ?? []).join(' '),
+  });
+  return [...(d.recos ?? []).map((r) => ligne(r, 'r')), ...(d.articles ?? []).map((a) => ligne(a, 'a'))].filter((x) => x.id);
+}
+
+/**
+ * La v2 (src/app) est servie sous /v2/, à côté de la version actuelle. Modules
+ * natifs sans outil de build : une table d'import donne à chaque fichier une
+ * adresse suffixée de son empreinte, pour que le cache d'un mois ne fige rien.
+ */
+export async function construireV2(racine, site) {
+  const app = path.join(racine, 'src', 'app');
+  if (!existsSync(path.join(app, 'index.html'))) return null;
+  const sortie = path.join(site, 'v2');
+  await rm(sortie, { recursive: true, force: true });
+  await mkdir(path.join(sortie, 'js'), { recursive: true });
+  const empreinte = (t) => createHash('sha1').update(t).digest('hex').slice(0, 8);
+
+  let css = '';
+  for (const f of ['jetons.css', 'base.css', 'composants.css', 'mise-en-page.css']) {
+    css += await readFile(path.join(app, 'css', f), 'utf8') + '\n';
+  }
+  await writeFile(path.join(sortie, 'app.css'), css);
+
+  const imports = {};
+  const parcourir = async (rel) => {
+    for (const e of await readdir(path.join(app, 'js', rel), { withFileTypes: true })) {
+      const r = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory()) { await mkdir(path.join(sortie, 'js', r), { recursive: true }); await parcourir(r); continue; }
+      if (!e.name.endsWith('.js')) continue;
+      const code = await readFile(path.join(app, 'js', r), 'utf8');
+      await writeFile(path.join(sortie, 'js', r), code);
+      imports[`./js/${r}`] = `./js/${r}?v=${empreinte(code)}`;
+    }
+  };
+  await parcourir('');
+
+  const html = (await readFile(path.join(app, 'index.html'), 'utf8'))
+    .replace('href="app.css"', `href="app.css?v=${empreinte(css)}"`)
+    .replace('src="js/main.js"', () => `src="${imports['./js/main.js']}"`)
+    .replace('<!--IMPORTMAP-->', () => `<script type="importmap">${JSON.stringify({ imports })}</script>`);
+  await writeFile(path.join(sortie, 'index.html'), html);
+  return sortie;
 }
 
 /** Assemble un HTML unique : CSS + JS + polices en base64, données inlinées. */
