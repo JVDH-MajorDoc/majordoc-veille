@@ -1,0 +1,21 @@
+# MajorDoc — notifications à l'heure choisie (cf. src/alertes-du-jour.mjs).
+# Relit le bulletin du jour déjà publié : ne génère rien, n'appelle aucune API payante.
+[Unit]
+Description=MajorDoc — alertes à l'heure choisie
+
+[Service]
+Type=oneshot
+User=majordoc
+Group=majordoc
+WorkingDirectory=/opt/majordoc
+ExecStart=/usr/bin/node /opt/majordoc/src/alertes-du-jour.mjs
+
+# Il n'écrit que les marques d'envoi, dans data/push.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/majordoc/data
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true

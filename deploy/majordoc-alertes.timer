@@ -1,0 +1,12 @@
+# MajorDoc — toutes les quinze minutes de 5 h à 22 h 45 : une alerte réglée à
+# 12 h 30 part entre 12 h 30 et 12 h 45, une seule fois par jour et par appareil.
+[Unit]
+Description=MajorDoc — alertes à l'heure choisie, toutes les 15 minutes
+
+[Timer]
+OnCalendar=*-*-* 05..22:00,15,30,45:00
+Persistent=false
+Unit=majordoc-alertes.service
+
+[Install]
+WantedBy=timers.target

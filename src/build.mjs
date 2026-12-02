@@ -57,6 +57,11 @@ export async function construire({ racine, digest, sortie, inline = false, jours
   // l'appareil où la veille se lit le plus souvent.
   const icone = path.join(theme, 'apple-touch-icon.png');
   if (existsSync(icone)) await copyFile(icone, path.join(assets, 'apple-touch-icon.png'));
+  // 192 et 512 px : sans elles, Android ne propose pas l'installation.
+  for (const t of [192, 512]) {
+    const f = path.join(theme, `icone-${t}.png`);
+    if (existsSync(f)) await copyFile(f, path.join(assets, `icone-${t}.png`));
+  }
   for (const f of ['manifest.webmanifest', 'sw.js']) {
     const source = path.join(theme, f);
     if (existsSync(source)) await copyFile(source, path.join(site, f));
@@ -178,6 +183,7 @@ export async function construireV2(racine, site) {
     .replace('src="js/main.js"', () => `src="${imports['./js/main.js']}"`)
     .replace('<!--IMPORTMAP-->', () => `<script type="importmap">${JSON.stringify({ imports })}</script>`);
   await writeFile(path.join(sortie, 'index.html'), html);
+  if (existsSync(path.join(app, 'manifest.webmanifest'))) await copyFile(path.join(app, 'manifest.webmanifest'), path.join(sortie, 'manifest.webmanifest'));
   return sortie;
 }
 

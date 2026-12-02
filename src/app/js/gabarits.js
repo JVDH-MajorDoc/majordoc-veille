@@ -170,3 +170,23 @@ export function synthese(s) {
       return `<li><b>${titre}</b><span>${esc(a.pourquoi)}</span><small>${esc([a.source, dateCourte(a.jour)].filter(Boolean).join(' · '))}</small></li>`;
     }).join('') + '</ol></section>';
 }
+
+/** Le parcours d'installation : trois étapes sur iPhone, un bouton ailleurs. */
+export function guideInstallation({ ios, invite, gardes = 0, fermable = false }) {
+  if (!ios && !invite) return '';
+  const corps = ios
+    ? '<ol class="etapes">' +
+        `<li><span class="etape-num">1</span><span>Dans Safari, touchez <b>Partager</b> ${ICONES.partager} (parfois sous « ··· »).</span></li>` +
+        '<li><span class="etape-num">2</span><span>Choisissez <b>Sur l’écran d’accueil</b>, puis <b>Ajouter</b>.</span></li>' +
+        '<li><span class="etape-num">3</span><span>Ouvrez MajorDoc depuis sa nouvelle icône.</span></li>' +
+      '</ol>' +
+      (gardes ? `<p class="note">L’icône a sa propre mémoire : vos ${gardes > 1 ? `${gardes} fiches gardées` : 'fiches gardées'} ici ne la suivront pas. ` +
+        'Exportez-les d’abord depuis « Gardés » si vous y tenez.</p>' : '')
+    : '<button type="button" class="bouton bouton-plein" data-action="installer">Installer MajorDoc</button>';
+  return `<section class="installation" aria-labelledby="installation-titre">` +
+    `<h2 id="installation-titre">Installer MajorDoc sur ${ios ? 'l’iPhone' : 'cet appareil'}</h2>` +
+    '<p>Une icône sur l’écran d’accueil, l’ouverture en plein écran, la lecture sans réseau et l’alerte quand le bulletin est prêt.</p>' +
+    corps +
+    (fermable ? '<button type="button" class="lien-discret" data-action="installation-plus-tard">Plus tard</button>' : '') +
+    '</section>';
+}

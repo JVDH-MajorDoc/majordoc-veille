@@ -4,11 +4,12 @@
 
 import { creerStore } from './store.js';
 import { analyser, adresse, depuisRequete, lienPartage } from './routeur.js';
-import { chargerSources, chargerIndex } from './donnees.js';
+import { chargerSources, chargerIndex, chargerJour } from './donnees.js';
 import { dateTitre, esc } from './format.js';
-import { fiche as gabaritFiche, titreListe, ICONES } from './gabarits.js';
+import { fiche as gabaritFiche, titreListe, ICONES, guideInstallation } from './gabarits.js';
 import { ris, vancouver, nomFichier } from './biblio.js';
 import { creerCoffre, proteger } from './coffre.js';
+import * as N from './notifications.js';
 import * as Bulletin from './ecrans/bulletin.js';
 import * as Recherche from './ecrans/recherche.js';
 import * as Gardes from './ecrans/gardes.js';
@@ -22,7 +23,15 @@ const AVIS_POSSIBLE = /^https?:$/.test(location.protocol) && 'fetch' in window;
 const PARTAGE_POSSIBLE = !!(navigator.share || navigator.clipboard?.writeText);
 
 const store = creerStore(globalThis.localStorage, creerCoffre());
-const ctx = { store, aller, signaler };
+const ctx = { store, aller, signaler, carteInstallation };
+
+/** Sur l'accueil, tant qu'elle n'a pas dit « Plus tard » : installer l'application. */
+function carteInstallation() {
+  let refus = null;
+  try { refus = localStorage.getItem('md.installation'); } catch { /* rien */ }
+  if (refus || !N.installationProposable()) return '';
+  return guideInstallation({ ios: N.estIOS(), invite: N.inviteDisponible(), gardes: store.gardes().length, fermable: true });
+}
 
 let courant = { cle: null, prep: null, route: null };
 let lecture = null;          // { x, liste, rang, mode, date }
@@ -292,6 +301,12 @@ document.addEventListener('click', (e) => {
   if (action === 'garder' && lecture) return basculerGarde(lecture.x);
   if (action === 'partager') return partager();
   if (action === 'recharger') { courant.cle = null; return afficher(); }
+  if (action === 'installer') return N.installer().then((ok) => { if (ok) document.querySelector('.installation')?.remove(); });
+  if (action === 'installation-plus-tard') {
+    try { localStorage.setItem('md.installation', 'plus-tard'); } catch { /* rien */ }
+    document.querySelector('.vue .installation')?.remove();
+    return signaler('Le guide reste dans Réglages');
+  }
   if (action === 'ris-fiche' && lecture) return exporter([lecture.x], titreListe(lecture.x));
   if (action === 'ris-gardes') return exporter(Gardes.liste(ctx), 'majordoc-gardes');
   if (action === 'citer' && lecture) return citer(lecture.x);
@@ -406,7 +421,28 @@ const ancienne = depuisRequete(location.search);
 if (ancienne) history.replaceState(null, '', location.pathname + adresse(ancienne));
 
 window.addEventListener('hashchange', afficher);
-afficher();
+afficher().then(() => {
+  horsLigne();
+  // Les derniers bulletins, au calme : ils se liront sans réseau (cf. /sw.js).
+  N.enregistrerTravailleur().then((reg) => {
+    if (!reg) return;
+    const plusTard = window.requestIdleCallback ?? ((f) => setTimeout(f, 3000));
+    plusTard(() => chargerIndex().then((i) => (i.jours ?? []).slice(0, 7).forEach((j) => chargerJour(j.date).catch(() => {}))).catch(() => {}));
+  });
+});
+
+/* ---------- hors ligne ---------- */
+
+function horsLigne() {
+  const b = $('hors-ligne');
+  if (navigator.onLine !== false) { b.hidden = true; return; }
+  const date = courant.prep?.date;
+  b.textContent = 'Hors ligne' + (date ? ` · bulletin du ${dateTitre(date).toLowerCase()}` : '') + ' · les bulletins déjà ouverts restent lisibles';
+  b.hidden = false;
+}
+window.addEventListener('online', horsLigne);
+window.addEventListener('offline', horsLigne);
+window.addEventListener('hashchange', () => setTimeout(horsLigne, 300));
 
 // localStorage vidé (Safari, nouveau téléphone restauré…) : les gardés reviennent d'IndexedDB.
 store.restaurerGardes().then((restaures) => {

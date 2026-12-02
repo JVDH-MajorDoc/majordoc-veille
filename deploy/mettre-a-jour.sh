@@ -159,11 +159,14 @@ fi
 
 # Le service des avis et la sauvegarde s'installent d'eux-mêmes s'ils manquent.
 if [ -d /etc/systemd/system ]; then
-  for u in majordoc-avis.service majordoc-sauvegarde.service majordoc-sauvegarde.timer; do
+  for u in majordoc-avis.service majordoc-sauvegarde.service majordoc-sauvegarde.timer majordoc-alertes.service majordoc-alertes.timer; do
     cmp -s "$CIBLE/deploy/$u" "/etc/systemd/system/$u" || cp "$CIBLE/deploy/$u" /etc/systemd/system/
   done
   systemctl daemon-reload
   systemctl enable --now majordoc-sauvegarde.timer >/dev/null 2>&1 || echo "     Sauvegarde non activée : systemctl enable --now majordoc-sauvegarde.timer"
+  # Les notifications à l'heure choisie (v2) : sans elles, une lectrice qui a
+  # choisi 17 h ne recevrait jamais rien.
+  systemctl enable --now majordoc-alertes.timer >/dev/null 2>&1 || echo "     Alertes différées non activées : systemctl enable --now majordoc-alertes.timer"
   systemctl enable majordoc-avis.service >/dev/null 2>&1 || true
   systemctl restart majordoc-avis.service 2>/dev/null || echo "     Service des avis non démarré : journalctl -u majordoc-avis.service"
   [ ! -d /etc/nginx ] || grep -qs 'api/avis' /etc/nginx/sites-available/majordoc \
