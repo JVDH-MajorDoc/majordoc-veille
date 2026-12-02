@@ -107,10 +107,57 @@
   :not(.avec-fiche) > .principal .panneau-barre, :not(.avec-fiche) > .principal .panneau-suite { display: none; }
   :not(.avec-fiche) > .principal .panneau-attente { display: grid; place-content: center; height: 100%; color: var(--encre-3); text-align: center; gap: var(--e2); padding: var(--e8); }
   :not(.avec-fiche) > .principal .panneau-defile { display: none; }
+  .panneau-attente .astuce { font-size: var(--t-meta); max-width: 34ch; line-height: 1.7; }
+  .panneau-attente kbd {
+    font: 600 .85em/1 var(--f-texte); padding: .15em .45em; border: 1px solid var(--filet-fort);
+    border-bottom-width: 2px; border-radius: 4px; background: var(--surface); color: var(--encre-2);
+  }
 
 }
 
 @media (min-width: 1200px) {
   [data-ecran='bulletin'] .principal, [data-ecran='gardes'] .principal { grid-template-columns: 420px minmax(0, 1fr); padding-left: max(var(--e8), env(safe-area-inset-left)); }
   .entete { padding-left: var(--e8); padding-right: var(--e8); }
+}
+
+@media (pointer: coarse) { .panneau-attente .astuce { display: none; } }
+
+/* ---------- impression ----------
+   Fiche ouverte : la fiche seule, sections dépliées (cf. main.js), avec sa
+   référence complète. Sinon : la liste du bulletin. Toujours en clair. */
+.reference-papier { display: none; }
+
+@media print {
+  @page { margin: 16mm 18mm; }
+  :root, :root[data-theme] {
+    color-scheme: light;
+    --fond: #fff; --surface: #fff; --encre: #111; --encre-2: #333; --encre-3: #555;
+    --filet: #ccc; --filet-fort: #999; --marque: #2F4738; --marque-doux: #eef3ef;
+    --signal: #6b4a0c; --signal-doux: #fff; --accent: #7a4211; --ombre: none;
+  }
+  html, body { background: #fff; font-size: 11pt; }
+  .entete, .hors-ligne, .toast, .evitement, .panneau-barre, .panneau-suite, .panneau-attente,
+  .references, .vote, [data-lu], .installation, .filtres, .fin-actions, .signet,
+  details[data-sources], .liens svg { display: none !important; }
+
+  .principal, [data-ecran] .principal { display: block !important; padding: 0 !important; }
+  .avec-fiche .vue { display: none; }
+  body:not(.avec-fiche) .panneau { display: none; }
+  .panneau, [data-ecran] .panneau {
+    position: static !important; transform: none !important; visibility: visible !important;
+    height: auto !important; margin: 0 !important; border: 0 !important; display: block;
+  }
+  .panneau-defile { overflow: visible !important; padding: 0 !important; }
+  .panneau-defile > * { max-width: none !important; }
+
+  .fiche-titre { font-size: 18pt; }
+  .bloc, .replie, .alerte, .carte, .ligne { break-inside: avoid; }
+  .replie summary { list-style: none; font-weight: 600; }
+  .replie summary::-webkit-details-marker, .replie summary::after { display: none; }
+  .liens a::after { content: " — " attr(href); font-size: 9pt; color: var(--encre-3); word-break: break-all; }
+  .reference-papier {
+    display: block; margin-top: 8mm; padding-top: 3mm; border-top: 1px solid var(--filet);
+    font-size: 9.5pt; color: var(--encre-2);
+  }
+  .fiche-pied { font-size: 9pt; }
 }

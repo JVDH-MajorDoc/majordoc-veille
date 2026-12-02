@@ -102,32 +102,24 @@ export function articlesAPousser(articles, themes) {
 }
 
 /**
- * Ce que dit la notification. La v2 annonce le bulletin (« 3 à lire en
- * priorité ») et ouvre la première priorité ; l'ancienne version, un article.
+ * Ce que dit la notification : le bulletin (« 3 à lire en priorité ») et
+ * l'ouverture de la première priorité dans la v2. Depuis la bascule, les
+ * abonnements pris avec l'ancienne version reçoivent le même message.
  */
 export function messagePush(entree, digest, articles) {
   const a = articles[0];
-  if (entree.version === 2) {
-    const [an, mois, jour] = digest.date.split('-').map(Number);
-    const date = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })
-      .format(new Date(Date.UTC(an, mois - 1, jour)));
-    const recos = digest.recos ?? [];
-    const organismes = [...new Set(recos.map((r) => r.organisme).filter(Boolean))].join(', ');
-    const resume = `${articles.length} à lire en priorité` +
-      (recos.length ? ` · ${recos.length} recommandation${recos.length > 1 ? 's' : ''}${organismes ? ' ' + organismes : ''}` : '');
-    return {
-      titre: 'Bulletin du ' + date,
-      texte: (resume + '\n' + String(a.titre_court || a.titre_fr || a.titre)).slice(0, 190),
-      jour: digest.date,
-      url: './v2/#/b/' + digest.date + '/f/' + encodeURIComponent(a.id),
-      tag: 'majordoc-' + digest.date,
-    };
-  }
+  const [an, mois, jour] = digest.date.split('-').map(Number);
+  const date = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })
+    .format(new Date(Date.UTC(an, mois - 1, jour)));
+  const recos = digest.recos ?? [];
+  const organismes = [...new Set(recos.map((r) => r.organisme).filter(Boolean))].join(', ');
+  const resume = `${articles.length} à lire en priorité` +
+    (recos.length ? ` · ${recos.length} recommandation${recos.length > 1 ? 's' : ''}${organismes ? ' ' + organismes : ''}` : '');
   return {
-    titre: 'MajorDoc · ' + a.theme,
-    texte: String(a.titre_fr || a.titre).slice(0, 190) + (articles.length > 1 ? ' (+' + (articles.length - 1) + ')' : ''),
+    titre: 'Bulletin du ' + date,
+    texte: (resume + '\n' + String(a.titre_court || a.titre_fr || a.titre)).slice(0, 190),
     jour: digest.date,
-    url: './?' + new URLSearchParams({ jour: digest.date, article: a.id }),
+    url: './v2/#/b/' + digest.date + '/f/' + encodeURIComponent(a.id),
     tag: 'majordoc-' + digest.date,
   };
 }

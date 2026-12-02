@@ -3,6 +3,7 @@
 
 import { esc, lienSur, dateCourte, preuve } from './format.js';
 import { adresse } from './routeur.js';
+import { vancouver } from './biblio.js';
 
 export const ICONES = {
   bulletin: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/></svg>',
@@ -149,7 +150,10 @@ export function fiche(x, { avis, avisPossible, aSources, reference, lue }) {
     '<div class="references" role="group" aria-label="Référence bibliographique">' +
       '<button type="button" class="lien-discret" data-action="citer">Copier la référence</button>' +
       '<button type="button" class="lien-discret" data-action="ris-fiche">Exporter pour Zotero (RIS)</button>' +
+      '<button type="button" class="lien-discret" data-action="imprimer">Imprimer</button>' +
     '</div>' +
+    // Sur papier, la référence complète remplace les boutons.
+    `<p class="reference-papier">${esc(vancouver(x))}</p>` +
     vote(x, avis, avisPossible) +
     `<p class="fiche-pied">Fiche rédigée automatiquement à partir ${x.texteLu ? 'du texte de l’article' : 'du résumé publié'}. ` +
     'Elle ne remplace pas la lecture de la source.</p>' +

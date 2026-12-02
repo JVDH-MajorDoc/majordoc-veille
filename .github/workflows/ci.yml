@@ -47,3 +47,28 @@ jobs:
           test -f site/index.html
           test -d site/data
           echo "Le board de démonstration se construit."
+
+  parcours:
+    runs-on: ubuntu-latest
+    name: Parcours de lecture (Playwright)
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+
+      - run: npm ci --ignore-scripts
+
+      - name: Chromium de Playwright
+        run: npx playwright install --with-deps chromium
+
+      - name: Téléphone et bureau, sur le bulletin de démonstration
+        run: npm run e2e
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: rapport-playwright
+          path: playwright-report/
+          retention-days: 7

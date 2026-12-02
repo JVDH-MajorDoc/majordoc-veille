@@ -177,8 +177,10 @@
     return r.json();
   }
 
+  // Relatif à la page courante : depuis ancienne.html, on y reste (la racine
+  // du site ouvre la nouvelle version).
   function lienFiche(date, id) {
-    return './?' + new URLSearchParams({ jour: date, article: id });
+    return '?' + new URLSearchParams({ jour: date, article: id });
   }
 
   const vueMobile = matchMedia('(max-width: 700px)');
@@ -717,7 +719,7 @@
       if (ancienne && lien.get('article') && vueMobile.matches) {
         // Arrivée par une notification ou un lien partagé : la fiche s'ouvre
         // par-dessus le bulletin, et « retour » ramène au bulletin.
-        history.replaceState(null, '', date < etat.index.jours[0].date ? './?' + new URLSearchParams({ jour: date }) : './');
+        history.replaceState(null, '', date < etat.index.jours[0].date ? '?' + new URLSearchParams({ jour: date }) : location.pathname);
       }
       if (ancienne && lien.get('article')) ouvrirFiche(lien.get('article'));
       else if (lien.has('article')) signaler('Cette fiche n’est plus disponible.');

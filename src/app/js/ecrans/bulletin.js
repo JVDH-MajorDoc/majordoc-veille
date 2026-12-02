@@ -96,7 +96,7 @@ export function rendre(ctx, p, route) {
     '</header>';
 
   h += alertes(p);
-  if (recente) h += ctx.carteInstallation?.() ?? '';
+  if (recente) h += ctx.carteAccueil?.() ?? '';
 
   if (!ordre.tout.length) {
     const t = jour.tri;
