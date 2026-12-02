@@ -1,0 +1,78 @@
+/* MajorDoc v2 — jetons. Une seule palette pour toutes les largeurs, déclinée en
+   sombre dans la même teinte. Aucune couleur ne vit hors de ce fichier. */
+
+@font-face {
+  font-family: 'Hanken Grotesk'; font-style: normal; font-weight: 100 900; font-display: swap;
+  src: url(../assets/fonts/hanken-grotesk.woff2) format('woff2');
+}
+@font-face {
+  font-family: 'Newsreader'; font-style: normal; font-weight: 200 800; font-display: swap;
+  src: url(../assets/fonts/newsreader-latin-wght-normal.woff2) format('woff2-variations');
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+
+:root {
+  --fond: #F6F1E8;
+  --surface: #FFFDF8;
+  --encre: #1F2E26;
+  --encre-2: #4F5C52;
+  --encre-3: #5E6A60;
+  --filet: #DDD9CC;
+  --filet-fort: #B6C4B6;
+  --marque: #2F4738;
+  --sur-marque: #FFFDF8;
+  --marque-doux: #DCE9DF;
+  --signal: #8A5F0F;
+  --signal-doux: #F5EDDA;
+  --critique: #9B2C1F;
+  --critique-doux: #F6E3DF;
+  --accent: #B5651A;
+  --ombre: 0 10px 30px -14px rgb(31 46 38 / .35);
+
+  --f-texte: 'Hanken Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --f-titre: 'Newsreader', 'Iowan Old Style', Georgia, serif;
+
+  /* Échelle : étiquette 12 · méta 14 · interface 16 · corps 17 · section 20 · fiche 26 · écran 32.
+     En rem pour suivre la taille de texte choisie (réglage « Taille du texte »). */
+  --t-etiquette: .75rem;
+  --t-meta: .875rem;
+  --t-ui: 1rem;
+  --t-corps: 1.0625rem;
+  --t-section: 1.25rem;
+  --t-fiche: 1.625rem;
+  --t-ecran: 2rem;
+
+  /* Grille de 4 px. */
+  --e1: 4px; --e2: 8px; --e3: 12px; --e4: 16px; --e6: 24px; --e8: 32px;
+  --cible: 48px;
+  --rayon: 14px;
+  --rayon-petit: 10px;
+  --entete: 48px;
+  --barre: 56px;
+  --mesure: 68ch;
+  --t-etat: 160ms cubic-bezier(.2,.7,.3,1);
+  --t-glisse: 240ms cubic-bezier(.2,.7,.3,1);
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --fond: #121714; --surface: #1A211D; --encre: #E8E6DF; --encre-2: #AEB5AE; --encre-3: #98A098;
+    --filet: #2B332E; --filet-fort: #3D4741; --marque: #9CC5AA; --sur-marque: #121714; --marque-doux: #1D2E24;
+    --signal: #E0AE57; --signal-doux: #2E2611; --critique: #F0A194; --critique-doux: #35201C;
+    --accent: #FFB677; --ombre: 0 10px 30px -14px rgb(0 0 0 / .7);
+    color-scheme: dark;
+  }
+}
+:root[data-theme='dark'] {
+  --fond: #121714; --surface: #1A211D; --encre: #E8E6DF; --encre-2: #AEB5AE; --encre-3: #98A098;
+  --filet: #2B332E; --filet-fort: #3D4741; --marque: #9CC5AA; --sur-marque: #121714; --marque-doux: #1D2E24;
+  --signal: #E0AE57; --signal-doux: #2E2611; --critique: #F0A194; --critique-doux: #35201C;
+  --accent: #FFB677; --ombre: 0 10px 30px -14px rgb(0 0 0 / .7);
+  color-scheme: dark;
+}
+
+/* Taille du texte : réglage par appareil, en plus de celui du téléphone. */
+:root[data-taille='petite'] { font-size: 93.75%; }
+:root[data-taille='grande'] { font-size: 112.5%; }
+:root[data-taille='tres-grande'] { font-size: 125%; }

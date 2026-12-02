@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>MajorDoc</title>
+<meta name="description" content="La veille bibliographique du jour, résumée et traduite en français." />
+<meta name="color-scheme" content="light dark" />
+<meta name="theme-color" content="#F6F1E8" media="(prefers-color-scheme: light)" />
+<meta name="theme-color" content="#121714" media="(prefers-color-scheme: dark)" />
+<meta name="robots" content="noindex" />
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml" />
+<link rel="apple-touch-icon" href="../assets/apple-touch-icon.png" />
+<meta name="apple-mobile-web-app-title" content="MajorDoc" />
+<meta name="mobile-web-app-capable" content="yes" />
+<link rel="preload" href="../assets/fonts/hanken-grotesk.woff2" as="font" type="font/woff2" crossorigin />
+<link rel="stylesheet" href="app.css" />
+<script>
+  // Avant peinture : thème et taille du texte choisis sur cet appareil.
+  try {
+    var t = JSON.parse(localStorage.getItem('md.theme') || '"auto"');
+    if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+    var z = JSON.parse(localStorage.getItem('md.taille') || '"normale"');
+    if (z !== 'normale') document.documentElement.dataset.taille = z;
+  } catch (e) {}
+</script>
+<!--IMPORTMAP-->
+</head>
+<body data-ecran="bulletin">
+<a class="evitement" href="#vue">Aller au contenu</a>
+
+<header class="entete">
+  <a class="marque" href="#/">MajorDoc<span>.</span></a>
+  <span class="entete-titre" id="entete-titre"></span>
+  <nav class="onglets" aria-label="Navigation principale">
+    <a class="onglet" href="#/" data-onglet="bulletin"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/></svg>Bulletin</a>
+    <a class="onglet" href="#/recherche" data-onglet="recherche"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/></svg>Rechercher</a>
+    <a class="onglet" href="#/gardes" data-onglet="gardes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5h10v17l-5-4-5 4z"/></svg>Gardés</a>
+    <a class="onglet" href="#/reglages" data-onglet="reglages"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>Réglages</a>
+  </nav>
+</header>
+
+<main class="principal">
+  <div class="vue" id="vue" tabindex="-1"><p class="chargement">Chargement du bulletin…</p></div>
+
+  <aside class="panneau" id="panneau" aria-label="Fiche">
+    <div class="panneau-barre">
+      <button type="button" class="icone" data-action="fermer" aria-label="Retour à la liste"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
+      <span class="panneau-position" id="panneau-position"></span>
+      <button type="button" class="icone" data-action="partager" aria-label="Partager la fiche"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3.5M8 7l4-4 4 4M7 10H5.5v10.5h13V10H17"/></svg></button>
+      <button type="button" class="icone" data-action="garder" aria-pressed="false" aria-label="Garder"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5h10v17l-5-4-5 4z"/></svg></button>
+    </div>
+    <div class="panneau-defile" id="panneau-defile"></div>
+    <div class="panneau-suite" id="panneau-suite"></div>
+    <div class="panneau-attente"><p>Choisissez une fiche dans la liste.</p></div>
+  </aside>
+</main>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

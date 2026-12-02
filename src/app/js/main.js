@@ -1,0 +1,359 @@
+// MajorDoc v2 — point d'entrée : routes, panneau de lecture, actions.
+// Les écrans produisent du HTML ; ce fichier décide quoi afficher et réagit
+// aux gestes. Un seul écouteur par type d'événement, posé une fois.
+
+import { creerStore } from './store.js';
+import { analyser, adresse, depuisRequete, lienPartage } from './routeur.js';
+import { chargerSources, chargerIndex } from './donnees.js';
+import { dateTitre, esc } from './format.js';
+import { fiche as gabaritFiche, titreListe, ICONES } from './gabarits.js';
+import * as Bulletin from './ecrans/bulletin.js';
+import * as Recherche from './ecrans/recherche.js';
+import * as Gardes from './ecrans/gardes.js';
+import * as Reglages from './ecrans/reglages.js';
+
+const $ = (id) => document.getElementById(id);
+const vue = $('vue'), defile = $('panneau-defile'), suite = $('panneau-suite'), position = $('panneau-position');
+const boutonGarder = document.querySelector('[data-action="garder"]');
+const boutonPartager = document.querySelector('[data-action="partager"]');
+const AVIS_POSSIBLE = /^https?:$/.test(location.protocol) && 'fetch' in window;
+const PARTAGE_POSSIBLE = !!(navigator.share || navigator.clipboard?.writeText);
+
+const store = creerStore();
+const ctx = { store, aller, signaler };
+
+let courant = { cle: null, prep: null, route: null };
+let lecture = null;          // { x, liste, rang, mode, date }
+let retourParHistorique = false;
+let generation = 0;
+
+/* ---------- navigation ---------- */
+
+function aller(route, { remplacer = false } = {}) {
+  const h = adresse(route);
+  if (h === (location.hash || '#/')) return afficher();
+  if (remplacer) location.replace(h); else location.hash = h;
+}
+
+function cleDe(route) {
+  return route.ecran === 'bulletin' ? 'b:' + (route.date ?? '') : route.ecran;
+}
+
+async function afficher() {
+  const route = analyser(location.hash);
+  const precedente = courant.route;
+  const jeton = ++generation;
+  document.body.dataset.ecran = route.ecran;
+  document.querySelectorAll('[data-onglet]').forEach((o) => {
+    if (o.dataset.onglet === route.ecran) o.setAttribute('aria-current', 'page'); else o.removeAttribute('aria-current');
+  });
+
+  try {
+    // « #/ » et « #/b/<dernier> » sont le même écran : la liste ne se redessine pas.
+    if (route.ecran === 'bulletin' && !route.date) route.date = (await chargerIndex()).jours?.[0]?.date ?? null;
+    const cle = cleDe(route);
+    if (cle !== courant.cle) {
+      let html, prep = null;
+      if (route.ecran === 'bulletin') { prep = await Bulletin.preparer(ctx, route); html = Bulletin.rendre(ctx, prep, route); }
+      else if (route.ecran === 'recherche') html = Recherche.rendre(ctx, route);
+      else if (route.ecran === 'gardes') html = Gardes.rendre(ctx, route);
+      else html = await Reglages.rendre(ctx);
+      if (jeton !== generation) return;
+      vue.innerHTML = html;
+      courant = { cle, prep, route };
+      window.scrollTo(0, 0);
+      if (route.ecran === 'recherche') { Recherche.brancher(ctx); await Recherche.actualiser(ctx, route); }
+      if (route.ecran === 'reglages') Reglages.brancher(ctx);
+      retourParHistorique = false;
+    } else {
+      courant.route = route;
+      if (route.ecran === 'recherche') await Recherche.actualiser(ctx, route);
+      // Ouvrir une fiche depuis la liste : « Retour » peut revenir en arrière.
+      if (precedente && !precedente.fiche && !precedente.fin && (route.fiche || route.fin)) retourParHistorique = true;
+    }
+    if (jeton !== generation) return;
+    lirePanneau(route);
+  } catch (e) {
+    console.error(e);
+    if (jeton !== generation) return;
+    courant = { cle: null, prep: null, route };
+    fermerPanneau();
+    vue.innerHTML = '<div class="vide"><h2>Bulletin indisponible</h2>' +
+      '<p>Les données n’ont pas pu être chargées. Vérifiez la connexion, puis réessayez.</p>' +
+      '<button type="button" class="bouton" data-action="recharger">Réessayer</button></div>';
+  }
+}
+
+function lirePanneau(route) {
+  const p = courant.prep;
+  if (route.ecran === 'bulletin' && p && !p.vide) {
+    document.title = `${dateTitre(p.date)} — MajorDoc`;
+    $('entete-titre').textContent = '';
+    if (route.fiche) {
+      const rang = p.ordre.tout.findIndex((x) => x.id === route.fiche);
+      if (rang < 0) { signaler('Cette fiche n’est plus dans le bulletin'); return aller({ ecran: 'bulletin', date: route.date }, { remplacer: true }); }
+      return ouvrirFiche({ liste: p.ordre.tout, rang, mode: 'bulletin', date: p.date, aSources: !!p.jour.aSources });
+    }
+    if (route.fin) return ouvrirFin(p);
+  } else if (route.ecran === 'gardes') {
+    document.title = 'Gardés — MajorDoc';
+    if (route.fiche) {
+      const liste = Gardes.liste(ctx);
+      const rang = liste.findIndex((x) => x.id === route.fiche);
+      if (rang < 0) return aller({ ecran: 'gardes' }, { remplacer: true });
+      return ouvrirFiche({ liste, rang, mode: 'gardes', date: liste[rang]._jour, aSources: !!liste[rang]._jour });
+    }
+  } else {
+    document.title = (route.ecran === 'recherche' ? 'Rechercher' : route.ecran === 'reglages' ? 'Réglages' : 'MajorDoc') + ' — MajorDoc';
+  }
+  fermerPanneau();
+}
+
+/* ---------- panneau de lecture ---------- */
+
+function lienDe(mode, date, id) {
+  return mode === 'gardes' ? adresse({ ecran: 'gardes', fiche: id }) : adresse({ ecran: 'bulletin', date, fiche: id });
+}
+
+function ouvrirFiche({ liste, rang, mode, date, aSources }) {
+  const x = liste[rang];
+  const nouvelle = lecture?.x?.id !== x.id;
+  lecture = { x, liste, rang, mode, date };
+  // Ouvrir la fiche, c'est l'avoir lue : on ne demande pas de le dire.
+  const dejaLue = store.estLu(x.id);
+  store.marquerLu(x.id, true);
+
+  defile.innerHTML = gabaritFiche(x, {
+    avis: store.avis(x.id), avisPossible: AVIS_POSSIBLE, aSources, reference: date ?? x._jour, lue: true,
+  });
+  position.textContent = `${rang + 1} sur ${liste.length}`;
+  const apres = liste[rang + 1];
+  suite.innerHTML = apres
+    ? `<small>Ensuite : ${esc(titreListe(apres))}</small><a class="bouton bouton-plein" href="${esc(lienDe(mode, apres._jour ?? date, apres.id))}" data-remplacer>Suivante ${ICONES.chevron}</a>`
+    : mode === 'bulletin'
+      ? `<small>Dernière fiche du bulletin</small><a class="bouton bouton-plein" href="${esc(adresse({ ecran: 'bulletin', date, fin: true }))}" data-remplacer>Terminer</a>`
+      : '';
+  boutonGarder.hidden = false;
+  boutonPartager.hidden = !PARTAGE_POSSIBLE || !(x._jour ?? date);
+  majBoutonGarder();
+  if (!dejaLue) rafraichirElement(x.id);
+  marquerActive(x.id);
+  document.body.classList.add('avec-fiche');
+  if (nouvelle) {
+    defile.scrollTop = 0;
+    defile.querySelector('.fiche-titre')?.focus({ preventScroll: true });
+  }
+}
+
+function ouvrirFin(p) {
+  lecture = null;
+  defile.innerHTML = Bulletin.fin(ctx, p);
+  defile.scrollTop = 0;
+  position.textContent = '';
+  suite.innerHTML = '';
+  boutonGarder.hidden = boutonPartager.hidden = true;
+  marquerActive(null);
+  document.body.classList.add('avec-fiche');
+  defile.querySelector('h2')?.focus({ preventScroll: true });
+}
+
+function fermerPanneau() {
+  const avant = lecture?.x?.id;
+  const etaitOuvert = document.body.classList.contains('avec-fiche');
+  lecture = null;
+  marquerActive(null);
+  document.body.classList.remove('avec-fiche');
+  // Le focus revient là où on était dans la liste.
+  if (etaitOuvert && avant) vue.querySelector(`[data-id="${CSS.escape(avant)}"] a`)?.focus({ preventScroll: true });
+}
+
+function quitterFiche() {
+  if (retourParHistorique) { retourParHistorique = false; history.back(); return; }
+  const r = courant.route ?? {};
+  aller(r.ecran === 'gardes' ? { ecran: 'gardes' } : { ecran: 'bulletin', date: r.date ?? null }, { remplacer: true });
+}
+
+function marquerActive(id) {
+  vue.querySelectorAll('[aria-current="true"]').forEach((a) => a.removeAttribute('aria-current'));
+  if (id) vue.querySelector(`[data-id="${CSS.escape(id)}"] > a`)?.setAttribute('aria-current', 'true');
+}
+
+function majBoutonGarder() {
+  if (!lecture) return;
+  const g = store.estGarde(lecture.x.id);
+  boutonGarder.setAttribute('aria-pressed', String(g));
+  boutonGarder.setAttribute('aria-label', g ? 'Retirer des gardés' : 'Garder');
+}
+
+/* ---------- l'état change : on ne redessine que ce qui en dépend ---------- */
+
+function rafraichirElement(id) {
+  const el = vue.querySelector(`[data-id="${CSS.escape(id)}"]`);
+  if (!el) return;
+  const actif = lecture?.x?.id === id;
+  const p = courant.prep;
+  if (courant.route?.ecran === 'bulletin' && p?.ordre) {
+    const x = p.ordre.tout.find((y) => y.id === id);
+    if (x) el.outerHTML = Bulletin.element(ctx, p, x, actif);
+    const prog = $('progression');
+    if (prog) prog.outerHTML = Bulletin.progression(ctx, p);
+  } else if (courant.route?.ecran === 'gardes') {
+    const x = Gardes.liste(ctx).find((y) => y.id === id);
+    if (x) el.outerHTML = Gardes.element(ctx, x, actif);
+  }
+}
+
+store.ecouter((quoi) => {
+  if (quoi === 'theme') {
+    const t = store.etat.theme;
+    if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme;
+  }
+  if (quoi === 'taille') {
+    const z = store.etat.taille;
+    if (z === 'normale') delete document.documentElement.dataset.taille; else document.documentElement.dataset.taille = z;
+  }
+  if (quoi === 'suivis') courant.cle = courant.cle?.startsWith('b:') ? null : courant.cle;
+});
+
+/* ---------- actions ---------- */
+
+function trouver(id) {
+  if (lecture?.x?.id === id) return lecture.x;
+  return courant.prep?.ordre?.tout.find((x) => x.id === id) ?? Gardes.liste(ctx).find((x) => x.id === id) ?? null;
+}
+
+function basculerGarde(x) {
+  const garde = store.basculerGarde(x);
+  signaler(garde ? 'Gardée. Retrouvez-la dans « Gardés ».' : 'Retirée des gardés');
+  if (courant.route?.ecran === 'gardes' && !garde) {
+    // La liste des gardés change de forme : on la redessine.
+    courant.cle = null;
+    if (lecture?.x?.id === x.id) return quitterFiche();
+    return afficher();
+  }
+  rafraichirElement(x.id);
+  majBoutonGarder();
+}
+
+async function partager() {
+  if (!lecture) return;
+  const { x } = lecture;
+  const url = lienPartage(location.href, x._jour ?? lecture.date, x.id);
+  const titre = x.titre_fr || x.titre_court || x.titre || 'MajorDoc';
+  if (navigator.share) {
+    try { await navigator.share({ title: titre, url }); } catch { /* partage annulé */ }
+    return;
+  }
+  try { await navigator.clipboard.writeText(url); signaler('Lien copié'); } catch { signaler('Copie impossible sur cet appareil'); }
+}
+
+async function voter(bouton) {
+  if (!lecture) return;
+  const id = lecture.x.id;
+  const avant = store.avis(id);
+  const avis = avant === bouton.dataset.avis ? null : bouton.dataset.avis;
+  const groupe = bouton.closest('.vote');
+  const statut = groupe.querySelector('.vote-statut');
+  groupe.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+  try {
+    const r = await fetch('../api/avis', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, avis, avant }),
+    });
+    if (!r.ok) throw new Error(String(r.status));
+    store.noterAvis(id, avis);
+    groupe.querySelectorAll('[data-avis]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.avis === avis)));
+    statut.textContent = avis ? 'Merci : le tri des prochains jours en tiendra compte.' : 'Avis retiré.';
+  } catch {
+    statut.textContent = 'Avis non enregistré. Réessayez plus tard.';
+  } finally {
+    groupe.querySelectorAll('button').forEach((b) => { b.disabled = false; });
+  }
+}
+
+document.addEventListener('click', (e) => {
+  const remplacer = e.target.closest('a[data-remplacer]');
+  if (remplacer && !e.metaKey && !e.ctrlKey) {
+    e.preventDefault();
+    location.replace(remplacer.getAttribute('href'));
+    return;
+  }
+  const garder = e.target.closest('[data-garder]');
+  if (garder) { const x = trouver(garder.dataset.garder); if (x) basculerGarde(x); return; }
+  const action = e.target.closest('[data-action]')?.dataset.action;
+  if (action === 'fermer') return quitterFiche();
+  if (action === 'garder' && lecture) return basculerGarde(lecture.x);
+  if (action === 'partager') return partager();
+  if (action === 'recharger') { courant.cle = null; return afficher(); }
+  const avis = e.target.closest('[data-avis]');
+  if (avis) return voter(avis);
+  const lu = e.target.closest('[data-lu]');
+  if (lu && lecture) {
+    const marquer = lu.dataset.lu === 'oui';
+    store.marquerLu(lecture.x.id, marquer);
+    lu.dataset.lu = marquer ? 'non' : 'oui';
+    lu.textContent = marquer ? 'Remettre en « non lue »' : 'Marquer comme lue';
+    rafraichirElement(lecture.x.id);
+    signaler(marquer ? 'Marquée comme lue' : 'Remise en « non lue »');
+  }
+});
+
+// Le résumé d'origine ne se télécharge qu'à la demande (cf. build.mjs).
+defile.addEventListener('toggle', async (e) => {
+  const d = e.target;
+  if (!d.open || !d.dataset?.sources) return;
+  const p = d.querySelector('.source-vo');
+  if (p.dataset.etat !== 'vide') return;
+  p.dataset.etat = 'charge';
+  const sources = await chargerSources(d.dataset.sources);
+  p.textContent = sources[d.dataset.id] || 'Le résumé d’origine n’est pas disponible pour cette fiche.';
+}, true);
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && document.body.classList.contains('avec-fiche')) quitterFiche();
+});
+
+/* Glisser vers la gauche : fiche suivante ; vers la droite : précédente. */
+let depart = null;
+defile.addEventListener('touchstart', (e) => {
+  const t = e.touches[0];
+  // Les bords de l'écran appartiennent au système (retour arrière d'iOS).
+  depart = e.touches.length === 1 && t.clientX > 24 && t.clientX < innerWidth - 24 ? { x: t.clientX, y: t.clientY, t: Date.now() } : null;
+}, { passive: true });
+defile.addEventListener('touchend', (e) => {
+  if (!depart || !lecture) return;
+  const t = e.changedTouches[0];
+  const dx = t.clientX - depart.x, dy = t.clientY - depart.y;
+  const rapide = Date.now() - depart.t < 600;
+  depart = null;
+  if (!rapide || Math.abs(dx) < 70 || Math.abs(dx) < 2 * Math.abs(dy)) return;
+  if (getSelection()?.toString()) return;
+  const { liste, rang, mode, date } = lecture;
+  if (dx < 0) {
+    const lien = suite.querySelector('a[data-remplacer]');
+    if (lien) location.replace(lien.getAttribute('href'));
+  } else if (rang > 0) {
+    const avant = liste[rang - 1];
+    location.replace(lienDe(mode, avant._jour ?? date, avant.id));
+  }
+}, { passive: true });
+
+/* ---------- message éphémère ---------- */
+
+let minuterieToast = null;
+function signaler(texte) {
+  const t = $('toast');
+  t.textContent = texte;
+  t.classList.add('visible');
+  clearTimeout(minuterieToast);
+  minuterieToast = setTimeout(() => t.classList.remove('visible'), 2600);
+}
+
+/* ---------- démarrage ---------- */
+
+// Un lien partagé de l'ancienne version (?jour=…&article=…) ouvre la bonne fiche.
+const ancienne = depuisRequete(location.search);
+if (ancienne) history.replaceState(null, '', location.pathname + adresse(ancienne));
+
+window.addEventListener('hashchange', afficher);
+afficher();

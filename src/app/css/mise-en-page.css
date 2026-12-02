@@ -1,0 +1,116 @@
+/* MajorDoc v2 — mise en page. Téléphone d'abord : une colonne, la fiche passe
+   par-dessus la liste (qui garde sa position). À partir de 768 px : la liste à
+   gauche, la fiche à droite, chacune avec son propre défilement. */
+
+.principal {
+  padding: 0 max(var(--e4), env(safe-area-inset-right)) calc(var(--barre) + env(safe-area-inset-bottom) + var(--e8)) max(var(--e4), env(safe-area-inset-left));
+}
+.vue { min-width: 0; }
+
+/* Barre d'onglets en bas, à portée de pouce. */
+.entete .onglets {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
+  padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  backdrop-filter: saturate(1.4) blur(12px); -webkit-backdrop-filter: saturate(1.4) blur(12px);
+  border-top: 1px solid var(--filet);
+}
+
+/* ---------- panneau de lecture ---------- */
+.panneau {
+  position: fixed; inset: 0; z-index: 30;
+  display: flex; flex-direction: column;
+  background: var(--fond);
+  transform: translateX(100%); visibility: hidden;
+  transition: transform var(--t-glisse), visibility 0s linear 240ms;
+}
+.avec-fiche .panneau { transform: none; visibility: visible; transition: transform var(--t-glisse), visibility 0s; }
+.avec-fiche { overflow: hidden; }   /* la liste derrière ne défile pas */
+
+.panneau-barre {
+  display: flex; align-items: center; gap: var(--e1);
+  min-height: calc(var(--entete) + env(safe-area-inset-top));
+  padding: env(safe-area-inset-top) max(var(--e1), env(safe-area-inset-right)) 0 max(var(--e1), env(safe-area-inset-left));
+  border-bottom: 1px solid var(--filet);
+  background: var(--fond);
+}
+.panneau-barre .icone {
+  width: var(--cible); height: var(--cible); display: grid; place-items: center; border-radius: var(--rayon-petit); color: var(--encre-2);
+}
+.panneau-barre .icone svg { width: 24px; height: 24px; }
+.panneau-barre .icone[aria-pressed='true'] { color: var(--accent); }
+.panneau-barre .icone[aria-pressed='true'] svg { fill: currentColor; }
+.panneau-position { flex: 1; text-align: center; font-size: var(--t-meta); color: var(--encre-3); font-variant-numeric: tabular-nums; }
+
+.panneau-defile {
+  flex: 1; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+  padding: var(--e6) max(var(--e4), env(safe-area-inset-right)) var(--e6) max(var(--e4), env(safe-area-inset-left));
+}
+.panneau-suite {
+  display: flex; gap: var(--e3); align-items: center;
+  padding: var(--e2) max(var(--e4), env(safe-area-inset-right)) calc(var(--e2) + env(safe-area-inset-bottom)) max(var(--e4), env(safe-area-inset-left));
+  border-top: 1px solid var(--filet); background: var(--surface);
+}
+.panneau-suite:empty { display: none; }
+.panneau-suite .bouton { flex: 1; }
+.panneau-suite small { flex: 1.2; font-size: var(--t-meta); color: var(--encre-3); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.panneau-attente { display: none; }
+
+/* Glisser pour passer à la suivante : un retour visuel discret. */
+.panneau-defile.glisse { transition: none; }
+.panneau-defile.relache { transition: transform var(--t-glisse), opacity var(--t-glisse); }
+
+/* ---------- tablette et ordinateur ---------- */
+@media (min-width: 768px) {
+  /* Tablette en portrait : la fiche passe encore par-dessus, centrée. */
+  .panneau-defile > * { margin-inline: auto; }
+  .entete { gap: var(--e6); }
+  .entete-titre { flex: 1; }
+  .entete .onglets {
+    position: static; padding: 0; background: none; backdrop-filter: none; -webkit-backdrop-filter: none; border: 0;
+    gap: var(--e1);
+  }
+  .onglet { flex-direction: row; gap: var(--e2); min-height: 40px; padding: 0 var(--e3); border-radius: var(--rayon-petit); font-size: var(--t-meta); }
+  .onglet svg { width: 20px; height: 20px; }
+  .onglet[aria-current='page'] { background: var(--marque-doux); }
+
+  .principal { padding-bottom: var(--e8); }
+  .toast { bottom: var(--e6); }
+
+  [data-ecran='recherche'] .vue, [data-ecran='reglages'] .vue { max-width: 720px; margin: 0 auto; }
+  [data-ecran='recherche'] .panneau, [data-ecran='reglages'] .panneau { display: none; }
+}
+
+/* Deux colonnes : la liste reste visible pendant la lecture. */
+@media (min-width: 900px) {
+  [data-ecran='bulletin'] .principal, [data-ecran='gardes'] .principal {
+    display: grid; grid-template-columns: minmax(320px, 400px) minmax(0, 1fr); gap: var(--e6);
+    padding-bottom: 0;
+  }
+  [data-ecran='bulletin'] .vue, [data-ecran='gardes'] .vue { padding-bottom: var(--e8); }
+
+  [data-ecran='bulletin'] .panneau, [data-ecran='gardes'] .panneau {
+    position: sticky; inset: auto; top: var(--entete); z-index: auto; align-self: start;
+    height: calc(100dvh - var(--entete) - env(safe-area-inset-top));
+    transform: none; visibility: visible; transition: none;
+    border-left: 1px solid var(--filet);
+    margin-right: calc(-1 * max(var(--e4), env(safe-area-inset-right)));
+  }
+  .avec-fiche { overflow: visible; }
+  .panneau-barre { min-height: var(--entete); padding: 0 var(--e3); }
+  .panneau-barre [data-action='fermer'] { display: none; }
+  .panneau-defile { padding: var(--e8) var(--e8) var(--e8); }
+  .panneau-suite { padding: var(--e3) var(--e8); background: var(--fond); }
+  .panneau-suite .bouton { flex: none; }
+
+  /* Sans fiche ouverte, la colonne de droite dit quoi faire. */
+  :not(.avec-fiche) > .principal .panneau-barre, :not(.avec-fiche) > .principal .panneau-suite { display: none; }
+  :not(.avec-fiche) > .principal .panneau-attente { display: grid; place-content: center; height: 100%; color: var(--encre-3); text-align: center; gap: var(--e2); padding: var(--e8); }
+  :not(.avec-fiche) > .principal .panneau-defile { display: none; }
+
+}
+
+@media (min-width: 1200px) {
+  [data-ecran='bulletin'] .principal, [data-ecran='gardes'] .principal { grid-template-columns: 420px minmax(0, 1fr); padding-left: max(var(--e8), env(safe-area-inset-left)); }
+  .entete { padding-left: var(--e8); padding-right: var(--e8); }
+}
