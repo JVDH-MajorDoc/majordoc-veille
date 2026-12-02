@@ -1,0 +1,7 @@
+# MajorDoc — copie quotidienne de ce qui ne se recrée pas (cf. deploy/sauvegarde.sh)
+[Unit]
+Description=MajorDoc — sauvegarde des données
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/majordoc/deploy/sauvegarde.sh

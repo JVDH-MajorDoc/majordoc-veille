@@ -85,6 +85,23 @@ quota. Les liens PubMed sont générés normalement. Les *Annales d'Endocrinolog
 sont indexées, donc la revue de la SFE passe par le même canal, avec une fenêtre de
 60 jours puisqu'elle est mensuelle.
 
+**Et quand le miroir ne suit plus ?** Du 6 au 12 octobre 2026, Europe PMC n'a
+presque rien importé de MEDLINE, alors que PubMed publiait comme d'habitude. Chaque
+passage commence donc par une sonde : elle compare ce que les deux bases ont indexé
+sur les trois derniers jours. Si Europe PMC tombe sous 15 % du volume de PubMed, les
+sources interrogent PubMed en direct (E-utilities), avec les mêmes requêtes traduites
+automatiquement, et le pied du board l'indique (« via PubMed »). Dès que le miroir se
+remet à jour, la veille y revient d'elle-même. `"secours_pubmed": false` dans
+`config.json` désactive la bascule ; une clé `NCBI_API_KEY` dans `.env` (facultative)
+relève le quota du NCBI de 3 à 10 requêtes par seconde.
+
+**Moins de fiches, mieux choisies.** Sur 225 fiches publiées fin octobre 2026, le
+rédacteur en notait lui-même les deux tiers sous « bon à savoir » : remplir quinze
+places faisait perdre du temps au médecin. Un tri clinique lit désormais les soixante
+meilleurs candidats du classement, abstract entier, et ne garde que ceux qui méritent
+la lecture, dix au plus. Une matinée creuse donne donc peu de fiches, et c'est voulu.
+Les boutons « Utile » et « Hors sujet » du board calibrent ce tri les jours suivants.
+
 **Ce que l'audit du 13 août 2026 a appris.** Une praticienne a relu les quarante
 premiers articles d'une journée et en a réclamé deux qui étaient tombés juste sous
 la limite. Le réflexe — relever le plafond — n'aurait ramené que le premier. La
@@ -325,6 +342,7 @@ auto-hébergées — aucun appel à un CDN, donc aucune donnée de navigation qu
 - **Partager** — sur iPhone, la feuille de partage d'iOS (Messages, WhatsApp, Mail) :
   titre, accroche et lien de l'article, avec la mention que la fiche est rédigée
   automatiquement. Ailleurs, le texte est copié, prêt à coller.
+- **Articles prioritaires sur iPhone** — dans la veille ajoutée à l’écran d’accueil, ouvrir Mes réglages, choisir les thèmes et activer les alertes. Une alerte au plus par jour, réservée aux fiches prioritaires dont les chiffres ont passé le contrôle. Elle ouvre directement la fiche.
 - **Notification du matin** (facultative) — l'édito part sur les téléphones abonnés
   au sujet ntfy du cabinet ; la toucher ouvre le board. `NOTIF_NTFY` dans `.env`.
 - **Mis de côté** — le signet range une fiche dans une vue à part, avec son contenu
@@ -401,6 +419,12 @@ Pour purger malgré tout, `jours_conservation` dans `config.json` : `0` conserve
 config.json           spécialité, sources, barème de tri
 .env                  ANTHROPIC_API_KEY (jamais versionné, jamais envoyé au serveur)
 src/fetch.mjs         client Europe PMC, normalisation
+src/pubmed.mjs        secours PubMed en direct quand Europe PMC ne suit plus
+src/triage.mjs        tri clinique : seuls les articles qui méritent une fiche passent
+src/texteintegral.mjs article complet de PubMed Central, quand il est en accès libre
+src/avis.mjs          service des avis « utile / hors sujet », qui nourrissent le tri
+src/synthese.mjs      la semaine en quelques articles, chaque lundi
+src/comparer-modeles.mjs  fiches d'une journée par plusieurs réglages, côte à côte (npm run comparer)
 src/fr.mjs            flux RSS/Atom des organismes français, découverte, filtrage
 src/registre.mjs      mémoire des publications déjà fichées (recos et articles)
 src/verif.mjs         contrôle des chiffres de la fiche contre le résumé source

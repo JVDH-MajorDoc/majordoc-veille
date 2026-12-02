@@ -4,12 +4,20 @@
   "fenetre_jours": 4,
   "champ_date": "FIRST_IDATE",
   "fenetre_jours_revues_fr": 60,
-  "max_articles_resumes": 15,
+  "max_articles_resumes": 10,
   "max_articles_candidats": 300,
+  "triage": {
+    "commentaire": "Tri clinique : un modèle rapide relit les meilleurs candidats du classement, et seuls ceux dont la pertinence atteint le seuil reçoivent une fiche. Le nombre de fiches du jour varie donc, sous le plafond max_articles_resumes. actif=false revient au classement seul. Voir src/triage.mjs.",
+    "actif": true,
+    "profil": "endocrinologie_adulte",
+    "modele": "claude-haiku-5-5",
+    "candidats": 60,
+    "seuil": 3
+  },
   "anthropic": {
     "commentaire": "Modèle Claude Sonnet 5.5 (Sonnet 4.5 est retiré le 24/11/2026). effort : profondeur de réflexion avant d'écrire — low (défaut, conseillé pour du résumé), medium ou high si les fiches manquent de finesse, au prix de plus de tokens de sortie. max_tokens inclut cette réflexion. repli_refus : si le modèle décline une requête, l'API la rejoue sur le modèle de repli recommandé ; null pour désactiver.",
     "model": "claude-sonnet-5-5",
-    "effort": "low",
+    "effort": "medium",
     "max_tokens": 8000,
     "repli_refus": "default",
     "concurrence": 4,

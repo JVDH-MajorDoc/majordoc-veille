@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { volume, habituel, detecterChute, fenetreDeRattrapage, historique, RATTRAPAGE_MAX_JOURS } from '../src/anomalies.mjs';
+import { volume, habituel, detecterChute, fenetreDeRattrapage, historique, faireUneReprise, RATTRAPAGE_MAX_JOURS } from '../src/anomalies.mjs';
 
 const sources = (large, essais = 40, annales = 5) => [
   { source: 'pubmed-hautevaleur', label: 'PubMed — essais & méta-analyses', recus: essais, total: essais },
@@ -15,6 +15,13 @@ const jour = (date, large) => ({ date, volume: volume(sources(large)), sources: 
 // Historique : du plus récent au plus ancien, comme le rend historique().
 const normal = ['2026-10-04', '2026-10-03', '2026-10-02', '2026-10-01', '2026-09-30', '2026-09-29', '2026-09-28']
   .map((d, i) => jour(d, 1050 + i * 10));
+
+test('une source perdue est retentée le matin, mais la veille paraît l’après-midi', () => {
+  const panne = [{ source: 'pubmed-large', erreur: 'HTTP 503' }];
+  assert.equal(faireUneReprise(panne, new Date(2026, 10, 5, 7, 50)), true);
+  assert.equal(faireUneReprise(panne, new Date(2026, 10, 5, 12, 50)), false);
+  assert.equal(faireUneReprise([], new Date(2026, 10, 5, 7, 50)), false);
+});
 
 test('le volume additionne les sources qui ont répondu', () => {
   assert.equal(volume(sources(1087)), 1132);

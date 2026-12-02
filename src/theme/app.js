@@ -35,6 +35,14 @@
 
   var lus = new Set(LS.lire('md.lus', []));
 
+  /**
+   * L'avis du médecin sur une fiche : il nourrit le tri des jours suivants
+   * (cf. src/avis.mjs). Sans serveur derrière — fichier autonome ouvert en
+   * local —, les boutons n'apparaissent pas.
+   */
+  var avisDonnes = LS.lire('md.avis', {});
+  var AVIS_POSSIBLE = /^https?:$/.test(location.protocol) && !!window.fetch;
+
   // Les gardés sont mémorisés avec leur contenu, pas seulement leur identifiant :
   // une journée finit par sortir du sélecteur, et un article mis de côté doit rester
   // lisible des mois plus tard sans dépendre du fichier d'archive.
@@ -72,7 +80,7 @@
   function nbGardes() { return Object.keys(gardes).length; }
   function basculerGarde(id, objet, type) {
     if (estGarde(id)) delete gardes[id];
-    else gardes[id] = Object.assign({}, objet, { _type: type, _jour: etat.jour.date });
+    else gardes[id] = Object.assign({}, objet, { _type: type, _jour: objet._jour || etat.jour.date });
     LS.ecrire('md.gardes', gardes);
   }
 
@@ -117,6 +125,7 @@
   function appliquerTheme(p) {
     document.documentElement.dataset.theme =
       p === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : p;
+    $('meta[name="theme-color"]').content = document.documentElement.dataset.theme === 'dark' ? '#1a1e22' : '#F6F1E8';
     $('#theme').innerHTML = p === 'light' ? ICONES.clair : p === 'dark' ? ICONES.sombre : ICONES.auto;
     $('#theme').title = 'Thème : ' + (p === 'auto' ? 'automatique' : p === 'light' ? 'clair' : 'sombre');
     [].forEach.call(document.querySelectorAll('#prefs-theme button'), function (b) {
@@ -168,6 +177,525 @@
     return r.json();
   }
 
+  function lienFiche(date, id) {
+    return './?' + new URLSearchParams({ jour: date, article: id });
+  }
+
+  const vueMobile = matchMedia('(max-width: 700px)');
+  const lecture = $('#lecture-mobile');
+  let articleEnLecture = null;
+
+  const app = $('#application-mobile');
+  const ecranApp = $('#app-corps');
+  const listeApp = $('#app-contenu');
+  const explorerApp = $('#app-explorer');
+  const rechercheApp = $('#app-recherche');
+  let ongletApp = 'jour';
+  let articlesApp = [];
+  let derniersResultats = [];
+  let rechercheEnCours = 0;
+
+  const panneauReglagesApp = $('#app-prefs');
+  const reglagesBureau = $('#prefs-bureau');
+  const rubriquesReglages = [
+    { id: 'alertes', titre: 'Notifications', texte: 'Articles prioritaires et thèmes à suivre' },
+    { id: 'themes', titre: 'Mes thèmes', texte: 'Vos préférences de lecture' },
+    { id: 'apparence', titre: 'Apparence', texte: 'Automatique, clair ou sombre' },
+    { id: 'lecture', titre: 'Lecture et aide', texte: 'Voix, vitesse et mode d’emploi' },
+  ];
+  let rubriqueApp = null;
+
+  function replacerReglagesBureau() {
+    for (const r of rubriquesReglages) {
+      const section = $('#prefs-section-' + r.id);
+      reglagesBureau.append(section);
+    }
+  }
+
+  function rendreReglagesApp() {
+    const rubrique = rubriquesReglages.find(function (r) { return r.id === rubriqueApp; });
+    if (rubrique) {
+      $('#app-titre').textContent = rubrique.titre;
+      $('#app-prefs-retour').hidden = false;
+      const section = $('#prefs-section-' + rubrique.id);
+      if (section.parentElement !== panneauReglagesApp) {
+        replacerReglagesBureau();
+        panneauReglagesApp.replaceChildren(section);
+      }
+      return;
+    }
+    $('#app-prefs-retour').hidden = true;
+    replacerReglagesBureau();
+    panneauReglagesApp.innerHTML = '<ul class="app-prefs-menu">' + rubriquesReglages.map(function (r) {
+      return '<li><button type="button" data-app-rubrique="' + r.id + '"><span><strong>' + r.titre +
+        '</strong><small>' + r.texte + '</small></span><span class="app-prefs-chevron" aria-hidden="true">›</span></button></li>';
+    }).join('') + '</ul><p class="prefs-note">Ces réglages s’appliquent à cet appareil.</p>';
+  }
+
+
+  function titrePourListe(a) {
+    return a.titre_court || String(a.titre_fr || a.titre || '').replace(/\s*:\s*(une?\s+)?(?:revue|méta-analyse|essai|étude|analyse)\b.*$/i, '');
+  }
+
+  function cartesApp(liste, { apercu = false } = {}) {
+    return liste.map(function (a) {
+      const index = articlesApp.push(a) - 1;
+      const titre = titrePourListe(a);
+      const estReco = a._type === 'reco';
+      const lu = lus.has(a.id);
+      const meta = [estReco ? a.organisme : a.theme, estReco ? 'Recommandation' : a.typeEtude].filter(Boolean).join(' · ');
+      return '<article class="app-carte' + (lu ? ' est-lu' : '') + '">' +
+        '<button class="app-ouvrir" data-app-article="' + index + '" type="button"><span class="app-meta">' +
+        (lu ? '<span class="app-lu">' + ICONES.coche + '<span class="sr">Lu · </span></span>' : '') + esc(meta) +
+        '</span><strong>' + esc(titre || a.titreOriginal || 'Publication') + '</strong>' +
+        (apercu && (a.apercu || a.accroche) ? '<span class="app-apercu">' + esc(a.apercu || a.accroche) + '</span>' : '') + '</button>' +
+        '<button class="app-garder" type="button" data-app-garder="' + index + '" aria-label="Garder : ' + esc(titre) +
+        '" aria-pressed="' + estGarde(a.id) + '">' + (estGarde(a.id) ? ICONES.marqueOn : ICONES.marque) + '</button></article>';
+    }).join('');
+  }
+
+  function rendreExplorerApp() {
+    const saisie = sansAccents(rechercheApp.value.trim());
+    const jours = (etat.index?.jours || []).filter(function (j) {
+      return !saisie || sansAccents([j.date, dateLongue(j.date), j.titre].filter(Boolean).join(' ')).includes(saisie);
+    });
+    const duJour = saisie ? articles().filter(function (a) {
+      return sansAccents([a.titre_fr, a.theme, a.accroche].join(' ')).includes(saisie);
+    }) : [];
+    articlesApp = [];
+    $('#app-resultats').innerHTML =
+      (saisie ? '<h2>Articles</h2>' + (derniersResultats.length
+        ? cartesApp(derniersResultats) : (duJour.length ? cartesApp(duJour) : '<p>Aucun article dans ce bulletin.</p>')) +
+        '<button type="button" class="app-recherche-archives">Chercher dans tous les bulletins</button>' : '') +
+      '<h2>Bulletins</h2><ul class="app-jours">' +
+      jours.map(function (j) {
+        return '<li><button type="button" data-app-date="' + esc(j.date) + '"><strong>' + esc(dateLongue(j.date)) +
+          '</strong><span>' + esc(j.nb) + ' article' + (j.nb === 1 ? '' : 's') + '</span></button></li>';
+      }).join('') + '</ul>' + (jours.length ? '' : '<p>Aucun bulletin trouvé.</p>');
+  }
+
+  async function chercherBulletinsApp(bouton) {
+    const q = sansAccents(rechercheApp.value.trim());
+    if (!q) return;
+    const execution = ++rechercheEnCours;
+    const jours = etat.index?.jours || [];
+    const trouves = [];
+    bouton.disabled = true;
+    for (let i = 0; i < jours.length && trouves.length < 50; i += 6) {
+      if (execution !== rechercheEnCours) return;
+      bouton.textContent = 'Recherche… ' + Math.min(i + 6, jours.length) + ' / ' + jours.length;
+      const chargements = await Promise.all(jours.slice(i, i + 6).map(async function (j) {
+        const existant = etat.jours.find(function (d) { return d.date === j.date; });
+        return existant || json('data/' + j.date + '.json').catch(function () { return null; });
+      }));
+      for (const j of chargements.filter(Boolean)) {
+        for (const a of j.articles || []) {
+          if (sansAccents([a.titre_fr, a.theme, a.accroche].join(' ')).includes(q)) {
+            trouves.push({ ...a, _jour: j.date, _sourceJour: j.aSources ? j.date : null });
+          }
+        }
+      }
+    }
+    if (execution !== rechercheEnCours) return;
+    derniersResultats = trouves.slice(0, 50);
+    rendreExplorerApp();
+    $('#app-message').textContent = derniersResultats.length + (derniersResultats.length === 1 ? ' résultat' : ' résultats');
+  }
+
+  function rendreApp() {
+    if (!vueMobile.matches) { replacerReglagesBureau(); app.hidden = true; return; }
+    app.hidden = false;
+    const jour = etat.jour;
+    const aujourdhui = !jour || jour.date === etat.index?.jours[0]?.date;
+    $('#app-titre').textContent = ongletApp === 'explorer' ? 'Explorer' :
+      ongletApp === 'gardes' ? 'Gardés' : ongletApp === 'reglages' ? 'Réglages' : aujourdhui ? 'Aujourd’hui' : 'Bulletin';
+    $('#app-date').textContent = jour ? dateCourte(jour.date) : '';
+    $('#app-date').hidden = ongletApp === 'reglages';
+    app.querySelectorAll('.app-navigation [data-app-onglet]').forEach(function (b) {
+      if (b.dataset.appOnglet === ongletApp) b.setAttribute('aria-current', 'page');
+      else b.removeAttribute('aria-current');
+    });
+    explorerApp.hidden = ongletApp !== 'explorer';
+    listeApp.hidden = ongletApp === 'explorer' || ongletApp === 'reglages';
+    panneauReglagesApp.hidden = ongletApp !== 'reglages';
+    if (ongletApp === 'reglages') return rendreReglagesApp();
+    $('#app-prefs-retour').hidden = true;
+    if (ongletApp === 'explorer') return rendreExplorerApp();
+    articlesApp = [];
+    if (!jour) {
+      listeApp.innerHTML = '<p>La veille est indisponible.</p><button type="button" class="app-reessayer">Réessayer</button>';
+      return;
+    }
+    if (ongletApp === 'gardes') {
+      const fiches = objetsGardes().filter(function (a) { return !a._partiel; });
+      listeApp.innerHTML = fiches.length ? cartesApp(fiches) : '<p>Les fiches que vous gardez apparaissent ici.</p>';
+      return;
+    }
+    const { recommandations, priorites, autres } = ordreDuJour(jour);
+    const nbArticles = priorites.length + autres.length;
+    const total = recommandations.length + nbArticles;
+    const nbLues = recommandations.concat(priorites, autres).filter(function (a) { return lus.has(a.id); }).length;
+    // Ce qui alerte (veille périmée, sources pauvres) se lit avant le premier titre ;
+    // la synthèse du lundi ouvre la semaine, elle passe donc avant la journée.
+    listeApp.innerHTML = '<p class="app-sous-titre">' + esc(dateLongue(jour.date)) + ' · ' + nbArticles +
+      (nbArticles === 1 ? ' article' : ' articles') + '</p>' +
+      (nouvelleDate && jour.date < nouvelleDate ? '<button type="button" class="app-nouveau" data-app-date="' +
+        esc(nouvelleDate) + '">Lire le dernier bulletin</button>' : '') +
+      bandeauFraicheur(jour) + bandeauAnomalie(jour) +
+      (total ? '<p class="app-progression"><span>' + (nbLues === total ? 'Tout est lu' : !nbLues ? total + (total > 1 ? ' fiches à lire' : ' fiche à lire')
+        : nbLues + (nbLues > 1 ? ' lues' : ' lue') + ' sur ' + total) +
+        '</span><span class="app-jauge" aria-hidden="true"><i style="width:' + Math.round(100 * nbLues / total) + '%"></i></span></p>' : '') +
+      blocSynthese(jour) +
+      (recommandations.length ? '<h2>Recommandations</h2>' + cartesApp(recommandations) : '') +
+      (priorites.length ? '<h2>À lire en priorité</h2>' + cartesApp(priorites, { apercu: true }) : '') +
+      (autres.length ? '<h2>' + (priorites.length ? 'Autres articles' : 'Articles') + '</h2>' + cartesApp(autres) : '') +
+      (!total ? '<p>Aucun article retenu pour cette journée.</p>' : '');
+  }
+
+  /** L'ordre de lecture d'une journée : celui de l'accueil, que « Suivante » parcourt aussi. */
+  function ordreDuJour(jour) {
+    const arts = (jour.articles || []).slice().sort(function (a, b) { return pertinence(b) - pertinence(a) || aff(b.theme) - aff(a.theme); });
+    const priorites = arts.filter(function (a) { return pertinence(a) >= 4; }).slice(0, 3);
+    return {
+      recommandations: (jour.recos || []).map(function (r) { return { ...r, _type: 'reco' }; }),
+      priorites: priorites,
+      autres: arts.filter(function (a) { return !priorites.includes(a); }),
+    };
+  }
+
+  function changerOngletApp(onglet) {
+    if (ongletApp !== onglet || (onglet === 'reglages' && rubriqueApp)) {
+      rechercheEnCours++;
+      ongletApp = onglet;
+      rubriqueApp = null;
+      $('#app-message').textContent = '';
+      rendreApp();
+    }
+    ecranApp.scrollTop = 0;
+  }
+
+  app.addEventListener('click', async function (e) {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.appOnglet) {
+      changerOngletApp(b.dataset.appOnglet);
+      const dernier = etat.index?.jours[0]?.date;
+      if (b.dataset.appOnglet === 'jour' && dernier && dernier !== etat.jour?.date) {
+        try { await changerDeJour(dernier); }
+        catch { $('#app-message').textContent = 'Bulletin indisponible. Réessayez.'; }
+      }
+      return;
+    }
+    if (b.dataset.appRubrique) {
+      rubriqueApp = b.dataset.appRubrique;
+      rendreApp();
+      if (rubriqueApp === 'themes') rendrePrefs();
+      if (rubriqueApp === 'lecture') rendrePrefsVoix();
+      if (rubriqueApp === 'alertes') afficherPush();
+      ecranApp.scrollTop = 0;
+      $('#app-titre').focus();
+      return;
+    }
+    if (b.id === 'app-prefs-retour') {
+      const precedent = rubriqueApp;
+      rubriqueApp = null;
+      rendreApp();
+      ecranApp.scrollTop = 0;
+      panneauReglagesApp.querySelector('[data-app-rubrique="' + precedent + '"]')?.focus();
+      return;
+    }
+    if (b.classList.contains('app-reessayer')) return demarrer();
+    if (b.classList.contains('app-recherche-archives')) return chercherBulletinsApp(b);
+    if (b.dataset.appDate) {
+      try {
+        ongletApp = 'jour';
+        rechercheEnCours++;
+        $('#app-message').textContent = '';
+        await changerDeJour(b.dataset.appDate);
+        ecranApp.scrollTop = 0;
+      } catch { $('#app-message').textContent = 'Bulletin indisponible. Réessayez.'; }
+      return;
+    }
+    if (b.dataset.appGarder != null) {
+      const a = articlesApp[Number(b.dataset.appGarder)];
+      if (!a) return;
+      basculerGarde(a.id, a, a._type || 'article');
+      rendreApp();
+      return;
+    }
+    if (b.dataset.appArticle != null) {
+      const a = articlesApp[Number(b.dataset.appArticle)];
+      if (!a) return;
+      sequence = articlesApp.slice();
+      ouvrirLectureMobile(a);
+    }
+  });
+
+  rechercheApp.addEventListener('input', function () {
+    rechercheEnCours++;
+    derniersResultats = [];
+    $('#app-message').textContent = '';
+    rendreExplorerApp();
+  });
+  vueMobile.addEventListener('change', rendreApp);
+
+  /**
+   * La fiche plein écran. Elle se lit d'une traite : ce qu'il faut retenir, puis
+   * ce que ça change en consultation ; les actions restent sous le pouce (barre du
+   * bas) et « Suivante » enchaîne dans l'ordre de l'écran d'où l'on vient.
+   */
+  let sequence = [];
+  function positionDansSequence(a) {
+    return sequence.findIndex(function (x) { return x.id === a.id; });
+  }
+
+  function majActionsLecture() {
+    const a = articleEnLecture;
+    if (!a) return;
+    const garde = estGarde(a.id);
+    $('#lecture-garder').innerHTML = (garde ? ICONES.marqueOn + ' Gardée' : ICONES.marque + ' Garder');
+    $('#lecture-garder').setAttribute('aria-pressed', String(garde));
+    const b = $('#lecture-mobile [data-lecture="lu"]');
+    if (b) {
+      b.textContent = lus.has(a.id) ? 'Remettre en « non lue »' : 'Marquer comme lue';
+      b.setAttribute('aria-pressed', String(lus.has(a.id)));
+    }
+    const i = positionDansSequence(a);
+    $('#lecture-position').textContent = i >= 0 && sequence.length > 1 ? (i + 1) + ' / ' + sequence.length : '';
+    const suivante = $('#lecture-suivante');
+    suivante.hidden = i < 0;
+    suivante.textContent = i >= 0 && i < sequence.length - 1 ? 'Suivante ›' : 'Terminer';
+  }
+
+  function voteFiche(id) {
+    if (!AVIS_POSSIBLE) return '';
+    const v = avisDonnes[id] || '';
+    return '<section class="lecture-vote" aria-labelledby="lecture-vote-titre">' +
+      '<p id="lecture-vote-titre">Cette fiche vous a-t-elle servi ?</p>' +
+      '<div class="lecture-vote-choix" role="group" aria-labelledby="lecture-vote-titre">' +
+        '<button type="button" data-act="avis" data-valeur="utile" aria-pressed="' + (v === 'utile') + '">Oui, utile</button>' +
+        '<button type="button" data-act="avis" data-valeur="hors_sujet" aria-pressed="' + (v === 'hors_sujet') + '">Pas pour moi</button>' +
+      '</div><p id="lecture-statut" role="status"></p></section>';
+  }
+
+  const sectionLecture = (titre, contenu, classe) => contenu
+    ? '<section class="lecture-section ' + (classe || '') + '"><h3>' + titre + '</h3><p>' + esc(contenu) + '</p></section>' : '';
+
+  function corpsArticle(a, jourSources) {
+    const preuve = a.niveau_preuve ? 'Preuve ' + (NIVEAU_FEM[a.niveau_preuve] || a.niveau_preuve.toLowerCase()) : '';
+    return '<p class="eyebrow">' + esc([a.theme, a.typeEtude].filter(Boolean).join(' · ')) + '</p>' +
+      '<h2 id="lecture-titre" tabindex="-1">' + esc(a.titre_court || titrePourListe(a) || a.titreOriginal) + '</h2>' +
+      '<p class="lecture-revue">' + esc([a.journalAbrege || a.journal, a.date ? dateCourte(a.date) : '', preuve].filter(Boolean).join(' · ')) + '</p>' +
+      alerteChiffres(a) +
+      '<section class="lecture-section lecture-essentiel"><h3>À retenir</h3><p>' +
+        esc(a.resume_etude || a.accroche || '') + '</p>' +
+        (!a.resume_etude && a.resultats ? '<p>' + esc(a.resultats) + '</p>' : '') +
+      '</section>' +
+      sectionLecture('Pour la pratique', a.pour_la_pratique) +
+      sectionLecture('La limite à retenir', a.limites) +
+      sectionLecture('Comment l’étude a été menée', a.methode) +
+      '<details class="lecture-details"><summary>Détails et sources</summary><div class="fiche">' +
+        bloc('Contexte', a.contexte) + (a.resume_etude ? bloc('Résultats détaillés', a.resultats) : '') +
+        bloc('Conclusion', a.conclusion) +
+        bloc('Titre complet', a.titre_fr || a.titreOriginal) +
+        bloc('Titre original', a.titre) +
+        resumeOrigine(a, jourSources) +
+      '</div></details>';
+  }
+
+  /** Une recommandation n'est pas un essai : ce qui compte, c'est ce qu'elle change. */
+  function corpsReco(r, jourSources) {
+    const reserve = r.certitude && r.certitude !== 'Texte complet lu'
+      ? '<p class="reserve">Fiche établie à partir du ' + (r.certitude === 'Titre seul' ? 'seul intitulé' : 'résumé publié') +
+        ' — se reporter au texte de référence avant toute application.</p>' : '';
+    return '<p class="eyebrow">' + esc([r.organisme, r.type || 'Recommandation', r.theme].filter(Boolean).join(' · ')) + '</p>' +
+      '<h2 id="lecture-titre" tabindex="-1">' + esc(r.titre_court || r.titreOriginal) + '</h2>' +
+      '<p class="lecture-revue">' + esc(r.date ? 'Publiée le ' + dateCourte(r.date) : '') + '</p>' +
+      reserve + alerteChiffres(r) +
+      '<section class="lecture-section lecture-essentiel"><h3>Ce qui change</h3><p>' +
+        esc(r.ce_qui_change || r.accroche || '') + '</p></section>' +
+      ((r.points_cles || []).length ? '<section class="lecture-section"><h3>Points clés</h3><ul class="points">' +
+        r.points_cles.map(function (p) { return '<li>' + esc(p) + '</li>'; }).join('') + '</ul></section>' : '') +
+      sectionLecture('Pour la pratique', r.pour_la_pratique) +
+      sectionLecture('À qui ça s’applique', r.population) +
+      ((r.titreOriginal && r.titreOriginal !== r.titre_court) || r.accroche || resumeOrigine(r, jourSources)
+        ? '<details class="lecture-details"><summary>Détails et sources</summary><div class="fiche">' +
+          (r.ce_qui_change ? bloc('En bref', r.accroche) : '') +
+          (r.titreOriginal && r.titreOriginal !== r.titre_court ? bloc('Intitulé officiel', r.titreOriginal) : '') +
+          resumeOrigine(r, jourSources) + '</div></details>'
+        : '');
+  }
+
+  function ouvrirLectureMobile(a) {
+    const enchaine = lecture.open;
+    articleEnLecture = a;
+    const estReco = a._type === 'reco';
+    const jour = a._jour || etat.jour.date;
+    const jourSources = a._sourceJour || etat.jours.find(function (j) { return j.date === jour && j.aSources; })?.date;
+    const source = estReco ? lienSur(a.lien)
+      : lienSur(a.liens?.doi) || lienSur(a.lien) || lienSur(a.liens?.pubmed) || lienSur(a.liens?.europepmc);
+    const pubmed = !estReco && lienSur(a.liens?.pubmed);
+    // Ouvrir la fiche, c'est l'avoir lue : on ne demande pas de le dire.
+    if (!lus.has(a.id)) { lus.add(a.id); LS.ecrire('md.lus', Array.from(lus)); }
+    $('#lecture-corps').innerHTML =
+      '<article class="lecture-article" data-id="' + esc(a.id) + '"' + attributAudio(a) + '>' +
+      (estReco ? corpsReco(a, jourSources) : corpsArticle(a, jourSources)) +
+      '<p class="lecture-liens">' +
+        (source ? '<a class="lecture-source" href="' + esc(source) + '" target="_blank" rel="noopener">' +
+          (estReco ? 'Texte de référence ↗' : 'Lire l’article ↗') + '</a>' : '') +
+        (pubmed && pubmed !== source ? '<a class="lecture-source" href="' + esc(pubmed) + '" target="_blank" rel="noopener">PubMed ↗</a>' : '') +
+      '</p>' +
+      voteFiche(a.id) +
+      '<p class="lecture-pied">Fiche rédigée automatiquement à partir ' + (a.texteLu ? 'du texte de l’article' : 'du résumé publié') + '.</p>' +
+      '<div class="lecture-outils">' + boutonEcouter(a) + '<button type="button" data-lecture="lu"></button></div>' +
+      (AVIS_POSSIBLE ? '' : '<p id="lecture-statut" role="status"></p>') + '</article>';
+    majActionsLecture();
+    // Une entrée d'historique par fiche ouverte : le geste « retour » du téléphone
+    // ferme la fiche au lieu de quitter la veille.
+    const adresse = lienFiche(jour, a.id);
+    if (!window.MAJORDOC_INLINE) {
+      if (enchaine && history.state?.majordoc === 'fiche') history.replaceState({ majordoc: 'fiche' }, '', adresse);
+      else history.pushState({ majordoc: 'fiche' }, '', adresse);
+    }
+    if (!lecture.open) lecture.showModal();
+    $('#lecture-corps').scrollTop = 0;
+    $('#lecture-titre').focus({ preventScroll: true });
+  }
+
+  function fermerLecture() {
+    if (history.state?.majordoc === 'fiche') history.back();   // popstate fermera la fiche
+    else lecture.close();
+  }
+  window.addEventListener('popstate', function () {
+    if (lecture.open && history.state?.majordoc !== 'fiche') lecture.close();
+  });
+
+  $('#lecture-retour').onclick = fermerLecture;
+  lecture.addEventListener('close', function () {
+    articleEnLecture = null;
+    arreterLecture();
+    // Fermée autrement que par l'historique (touche Échap) : on retire l'entrée.
+    if (history.state?.majordoc === 'fiche') history.back();
+    rafraichir();
+  });
+  $('#lecture-garder').onclick = function () {
+    if (!articleEnLecture) return;
+    basculerGarde(articleEnLecture.id, articleEnLecture, articleEnLecture._type || 'article');
+    majActionsLecture();
+  };
+  $('#lecture-partager').hidden = !(navigator.share || (navigator.clipboard && navigator.clipboard.writeText));
+  $('#lecture-partager').innerHTML = ICONES.partager + ' Partager';
+  $('#lecture-partager').onclick = function () {
+    const bloc = $('#lecture-corps .lecture-article');
+    if (bloc) partager(bloc);
+  };
+  $('#lecture-suivante').onclick = function () {
+    const i = articleEnLecture ? positionDansSequence(articleEnLecture) : -1;
+    if (i >= 0 && i < sequence.length - 1) return ouvrirLectureMobile(sequence[i + 1]);
+    const restantes = sequence.filter(function (x) { return !lus.has(x.id); }).length;
+    fermerLecture();
+    signaler(restantes ? restantes + (restantes > 1 ? ' fiches restent' : ' fiche reste') + ' à lire' : 'Vous êtes à jour');
+  };
+  $('#lecture-corps').addEventListener('click', function (e) {
+    const a = articleEnLecture;
+    if (!a) return;
+    const bouton = e.target.closest('[data-act], [data-lecture]');
+    if (!bouton) return;
+    if (bouton.dataset.lecture === 'lu') {
+      if (lus.has(a.id)) lus.delete(a.id); else lus.add(a.id);
+      LS.ecrire('md.lus', Array.from(lus));
+      majActionsLecture();
+    } else if (bouton.dataset.act === 'avis') {
+      donnerAvis(a.id, bouton.dataset.valeur, bouton, function (message) { $('#lecture-statut').textContent = message; });
+    } else if (bouton.dataset.act === 'ecouter') {
+      lire(bouton.closest('.lecture-article'));
+    }
+  });
+
+  var fichesOuvertes = new Set();
+  /** Retrouve une fiche, article ou recommandation, dans une journée chargée. */
+  function ficheDansJour(j, id) {
+    const article = (j.articles || []).find(function (a) { return a.id === id; });
+    if (article) return article;
+    const r = (j.recos || []).find(function (x) { return x.id === id; });
+    return r ? { ...r, _type: 'reco' } : null;
+  }
+  function ouvrirFiche(id) {
+    const fiche = vueMobile.matches && ficheDansJour(etat.jour, id);
+    if (fiche) {
+      const o = ordreDuJour(etat.jour);
+      sequence = o.recommandations.concat(o.priorites, o.autres);
+      return ouvrirLectureMobile(fiche);
+    }
+    etat.vue = 'jour';
+    etat.q = '';
+    etat.themes.clear();
+    etat.majeurs = etat.nonLus = false;
+    $('#q').value = '';
+    rendre();
+    var bloc = Array.from(document.querySelectorAll('article[data-id]')).find(function (el) { return el.dataset.id === id; });
+    if (!bloc) return signaler('Cette fiche n’est plus disponible.');
+    fichesOuvertes.add(id);
+    bloc.dataset.ouvert = 'true';
+    requestAnimationFrame(function () {
+      bloc.scrollIntoView({ block: 'start' });
+      var bouton = bloc.querySelector('[data-role="basculer"]');
+      if (bouton) bouton.focus({ preventScroll: true });
+    });
+  }
+
+  /** Les lectures de la synthèse du lundi renvoient à des fiches d'autres journées. */
+  async function ouvrirFicheDuJour(date, id) {
+    if (date === etat.jour?.date) return ouvrirFiche(id);
+    if (!vueMobile.matches) { location.href = lienFiche(date, id); return; }
+    try {
+      let j = etat.jours.find(function (d) { return d.date === date; });
+      if (!j) { j = reparerThemes(await json('data/' + date + '.json')); etat.jours.push(j); }
+      const fiche = ficheDansJour(j, id);
+      if (!fiche) return signaler('Cette fiche n’est plus disponible.');
+      sequence = [];
+      ouvrirLectureMobile({ ...fiche, _jour: date, _sourceJour: j.aSources ? date : null });
+    } catch { signaler('Fiche indisponible. Réessayez.'); }
+  }
+  document.addEventListener('click', function (e) {
+    const lien = e.target.closest('a[data-fiche-id]');
+    if (!lien || e.metaKey || e.ctrlKey || e.shiftKey) return;
+    e.preventDefault();
+    ouvrirFicheDuJour(lien.dataset.ficheJour, lien.dataset.ficheId);
+  });
+
+  var indexEnCours = false;
+  var nouvelleDate = null;
+  function montrerNouvelleVeille() {
+    if (!nouvelleDate || etat.jour.date >= nouvelleDate) return;
+    var date = nouvelleDate;
+    var bouton = document.createElement('button');
+    bouton.type = 'button';
+    bouton.className = 'ctrl nouvelle-veille';
+    bouton.textContent = 'Nouveau bulletin · ' + dateCourte(date);
+    bouton.onclick = function () {
+      etat.vue = 'jour';
+      changerDeJour(date).catch(function () { signaler('Bulletin indisponible. Réessayez.'); });
+    };
+    $('#peremption .nouvelle-veille')?.remove();
+    $('#peremption').prepend(bouton);
+  }
+  async function actualiserIndex() {
+    if (!etat.jour || window.MAJORDOC_INLINE || document.hidden || indexEnCours) return;
+    indexEnCours = true;
+    try {
+      var avant = etat.index.jours[0]?.date;
+      var index = await json('data/index.json');
+      var date = index.jours?.[0]?.date;
+      if (!date || !(date > avant)) return;
+      etat.index = index;
+      nouvelleDate = date;
+      montrerNouvelleVeille();
+      rendreApp();
+    } catch { /* La lecture ouverte reste disponible. */ }
+    finally { indexEnCours = false; }
+  }
+
   async function demarrer() {
     appliquerTheme(prefTheme);
     if (window.MAJORDOC_INLINE) {
@@ -179,30 +707,45 @@
     try {
       etat.index = await json('data/index.json');
       if (!etat.index.jours || !etat.index.jours.length) throw new Error('index vide');
-      etat.jour = reparerThemes(await json('data/' + etat.index.jours[0].date + '.json'));
+      var lien = new URLSearchParams(location.search);
+      var date = lien.get('jour');
+      var ancienne = etat.index.jours.some(function (j) { return j.date === date; });
+      etat.jour = reparerThemes(await json('data/' + (ancienne ? date : etat.index.jours[0].date) + '.json'));
+      if (ancienne && date < etat.index.jours[0].date) nouvelleDate = etat.index.jours[0].date;
       etat.jours = [etat.jour];
       rendre();
+      if (ancienne && lien.get('article') && vueMobile.matches) {
+        // Arrivée par une notification ou un lien partagé : la fiche s'ouvre
+        // par-dessus le bulletin, et « retour » ramène au bulletin.
+        history.replaceState(null, '', date < etat.index.jours[0].date ? './?' + new URLSearchParams({ jour: date }) : './');
+      }
+      if (ancienne && lien.get('article')) ouvrirFiche(lien.get('article'));
+      else if (lien.has('article')) signaler('Cette fiche n’est plus disponible.');
+      document.addEventListener('visibilitychange', actualiserIndex);
+      window.addEventListener('pageshow', actualiserIndex);
     } catch (e) {
-      panneEnPlace(e);
+      panneEnPlace();
     }
   }
 
-  function panneEnPlace(e) {
+  function panneEnPlace() {
     $('#une').innerHTML =
       '<p class="date">Veille indisponible</p>' +
       '<h1 id="une-titre">Aucun digest à afficher</h1>' +
       '<p style="max-width:60ch;color:var(--ink-2);margin-top:20px">' +
-      "Le fichier <code>data/index.json</code> n'a pas pu être lu. Lancez <code>npm run digest</code> " +
-      'pour produire la veille du jour, puis rechargez cette page.</p>' +
-      '<p style="color:var(--ink-3);font-size:12.5px;margin-top:14px">Détail : ' + esc(e.message) + '</p>';
+      'Vérifiez votre connexion, puis réessayez.</p>' +
+      '<button type="button" id="veille-reessayer" class="ctrl">Réessayer</button>';
+    $('#veille-reessayer').onclick = demarrer;
     $('#rail').innerHTML = '';
     $('#compte').textContent = '';
+    rendreApp();
   }
 
   async function changerDeJour(date) {
     var deja = etat.jours.filter(function (j) { return j.date === date; })[0];
     etat.jour = deja || reparerThemes(await json('data/' + date + '.json'));
     if (!deja) etat.jours.push(etat.jour);
+    fichesOuvertes.clear();
     etat.curseur = -1;
     rendre();
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -210,57 +753,65 @@
 
   /* ---------- filtrage ---------- */
   function articles() { return (etat.jour && etat.jour.articles) || []; }
+  function pertinence(a) { return a.pertinence ?? a.interet ?? 0; }
   function filtres() {
     var q = etat.q.trim().toLowerCase();
     return articles().filter(function (a) {
       if (etat.themes.size && !etat.themes.has(a.theme)) return false;
-      if (etat.majeurs && (a.interet || 0) < 4) return false;
+      if (etat.majeurs && pertinence(a) < 4) return false;
       if (etat.nonLus && lus.has(a.id)) return false;
       if (q) {
         var h = [a.titre_fr, a.titre, a.accroche, a.resultats, a.pour_la_pratique, a.journal, (a.mots_cles || []).join(' ')].join(' ').toLowerCase();
         if (h.indexOf(q) === -1) return false;
       }
       return true;
-    }).sort(function (a, b) { return aff(b.theme) - aff(a.theme); });
+    }).sort(function (a, b) { return pertinence(b) - pertinence(a) || aff(b.theme) - aff(a.theme); });
   }
 
   /* ---------- rendu ---------- */
+  var editoOuvert = null;
   function rendreUne() {
     var j = etat.jour, e = j.edito || {};
     $('#specialite').textContent = j.specialite || '';
 
-    $('#peremption').innerHTML = bandeauFraicheur(j) + bandeauAnomalie(j);
+    $('#peremption').innerHTML = bandeauFraicheur(j) + bandeauAnomalie(j) + blocSynthese(j);
+    montrerNouvelleVeille();
     $('#avis').innerHTML = j.demo
       ? '<div class="avis"><b>Démonstration.</b> Les fiches ci-dessous sont des exemples fictifs, destinés à montrer le rendu — aucune référence réelle. Lancez <code>npm run digest</code> avec votre clé API pour la veille du jour.</div>'
       : '';
 
     var arts = articles();
+    var prioritaires = arts.slice().sort(function (a, b) { return pertinence(b) - pertinence(a) || aff(b.theme) - aff(a.theme); })
+      .filter(function (a) { return pertinence(a) >= 4; }).slice(0, 3);
+    if (!prioritaires.length && arts.length) prioritaires = [arts[0]];
     var tout = arts.concat(recos());
-    var majeurs = arts.filter(function (a) { return (a.interet || 0) >= 4; }).length;
     var nbLus = tout.filter(function (a) { return lus.has(a.id); }).length;
-    var minutes = Math.max(1, Math.round(arts.length * 1.2 + recos().length * 1.5));
+    var resume = e.titre || (e.points || []).length
+      ? '<details class="edito"' + (editoOuvert === j.date ? ' open' : '') + '><summary>Édito du jour</summary>' +
+        (e.titre ? '<h2>' + esc(e.titre) + '</h2>' : '') + '<ul class="chapo">' +
+        (e.points || []).map(function (p) { return '<li>' + esc(p) + '</li>'; }).join('') + '</ul></details>'
+      : '';
 
     $('#une').innerHTML =
-      '<p class="date">L\'essentiel du ' + esc(dateLongue(j.date)) + '</p>' +
-      '<h1 id="une-titre" class="anim">' + esc(e.titre || 'Veille du jour') + '</h1>' +
-      '<ul class="chapo anim" style="animation-delay:.06s">' +
-        (e.points || []).map(function (p) { return '<li>' + esc(p) + '</li>'; }).join('') +
-      '</ul>' +
-      // L'encadré et les compteurs vont dans une colonne à part : sur un écran
-      // large, elle se range à droite de l'édito au lieu de pousser les
-      // premières fiches sous la ligne de flottaison.
-      '<div class="une-cote">' +
-      (e.a_lire_en_priorite
-        ? '<p class="priorite anim" style="animation-delay:.12s">À lire en priorité — <b>' + esc(e.a_lire_en_priorite) + '</b></p>'
-        : '') +
-      '<div class="jauges anim" style="animation-delay:.16s">' +
-        (recos().length ? jauge(recos().length, recos().length > 1 ? 'recommandations' : 'recommandation', 'jauge-ochre') : '') +
-        jauge(arts.length, arts.length > 1 ? 'articles retenus' : 'article retenu') +
-        jauge(majeurs, 'à fort intérêt') +
-        jauge(nbLus + ' / ' + tout.length, 'lus', 'lu') +
-        jauge('~' + minutes + ' min', 'de lecture') +
-        (j.scannes ? jauge(j.scannes, 'articles parcourus') : '') +
-      '</div></div>';
+      '<p class="date">' + esc(dateLongue(j.date)) + '</p>' +
+      '<h1 id="une-titre">Veille du jour</h1>' +
+      (prioritaires.length
+        ? '<section class="priorite" aria-labelledby="priorite-titre"><h2 id="priorite-titre">À lire en priorité</h2><ul>' +
+          prioritaires.map(function (a) {
+            return '<li><a href="' + esc(lienFiche(j.date, a.id)) + '" data-lire="' + esc(a.id) + '">' + esc(a.titre_fr || a.titre) + '</a>' +
+              '<p class="priorite-type">' + esc(a.typeEtude || 'Article') + '</p>' +
+              (a.accroche ? '<p>' + esc(a.accroche) + '</p>' : '') + '</li>';
+          }).join('') + '</ul></section>'
+        : '<p>Aucun article retenu pour cette journée.</p>') +
+      '<div class="une-details"><p>' + arts.length + (arts.length === 1 ? ' article' : ' articles') +
+      (recos().length ? ' · ' + recos().length + (recos().length === 1 ? ' recommandation' : ' recommandations') : '') +
+      (nbLus ? ' · ' + nbLus + (nbLus === 1 ? ' fiche lue' : ' fiches lues') : '') + '</p>' +
+      (arts.length > 1 ? '<button type="button" class="ctrl" data-sommaire>Tous les titres</button>' : '') +
+      '</div>' + resume;
+    var panneauEdito = $('#une .edito');
+    if (panneauEdito) panneauEdito.addEventListener('toggle', function () {
+      if (panneauEdito.isConnected) editoOuvert = panneauEdito.open ? j.date : null;
+    });
   }
   /**
    * Une panne du timer ne se voit pas : le board affiche simplement une vieille
@@ -295,8 +846,24 @@
       'pour rattraper ce qui manque.</div>';
   }
 
-  function jauge(v, l, cls) {
-    return '<div class="jauge ' + (cls || '') + '"><div class="v">' + esc(v) + '</div><div class="l eyebrow">' + esc(l) + '</div></div>';
+  /** Le lundi : ce qu'il faut avoir vu de la semaine, pour qui n'a rien lu. */
+  function blocSynthese(j) {
+    var s = j.synthese;
+    if (!s || !(s.articles || []).length) return '';
+    return '<section class="synthese" aria-label="La semaine écoulée">' +
+      '<p class="eyebrow">La semaine en ' + s.articles.length + ' lecture' + (s.articles.length > 1 ? 's' : '') + '</p>' +
+      '<h2>' + esc(s.titre) + '</h2><ol>' +
+      s.articles.map(function (a) {
+        // La fiche MajorDoc d'abord (elle a été lue, elle est en français) ; la
+        // source externe seulement pour les synthèses d'avant l'identifiant.
+        var l = a.id && a.jour ? null : lienSur(a.lien);
+        var titre = a.id && a.jour
+          ? '<a href="' + esc(lienFiche(a.jour, a.id)) + '" data-fiche-jour="' + esc(a.jour) + '" data-fiche-id="' + esc(a.id) + '">' + esc(a.titre) + '</a>'
+          : l ? '<a href="' + esc(l) + '" target="_blank" rel="noopener">' + esc(a.titre) + '</a>' : esc(a.titre);
+        return '<li><b>' + titre + '</b>' +
+          '<span class="pourquoi">' + esc(a.pourquoi) + '</span>' +
+          '<span class="d">' + esc(a.source || '') + ' · ' + esc(dateCourte(a.jour)) + '</span></li>';
+      }).join('') + '</ol></section>';
   }
 
   /** Un filtre laissé actif ne doit pas disparaître avec le panneau replié. */
@@ -308,11 +875,11 @@
       et pour le panneau mobile : deux rendus finiraient par diverger. */
   function sommaireHTML(vus) {
     return '<ol class="sommaire">' + vus.map(function (a, i) {
-      return '<li' + (lus.has(a.id) ? ' class="est-lu"' : '') + ((a.interet || 0) >= 4 ? ' data-majeur="true"' : '') + '>' +
+      return '<li' + (lus.has(a.id) ? ' class="est-lu"' : '') + (pertinence(a) >= 4 ? ' data-majeur="true"' : '') + '>' +
         '<a href="#art-' + i + '" data-i="' + i + '">' +
           '<span class="n">' + deuxChiffres(i + 1) + '</span>' +
           '<span><span class="th">' + esc(a.theme) +
-            ((a.interet || 0) >= 4 ? '<span class="fort-point" title="Fort intérêt" aria-label="Fort intérêt">\u25cf</span>' : '') +
+            (pertinence(a) >= 4 ? '<span class="fort-point" title="Fort intérêt" aria-label="Fort intérêt">\u25cf</span>' : '') +
           '</span>' +
           '<span class="ti">' + esc(a.titre_fr || a.titre) + '</span></span>' +
         '</a></li>';
@@ -324,7 +891,7 @@
     var parTheme = {};
     arts.concat(recos()).forEach(function (a) { parTheme[a.theme] = (parTheme[a.theme] || 0) + 1; });
     var noms = Object.keys(parTheme).sort(function (a, b) { return parTheme[b] - parTheme[a] || a.localeCompare(b); });
-    var majeurs = arts.filter(function (a) { return (a.interet || 0) >= 4; }).length;
+    var majeurs = arts.filter(function (a) { return pertinence(a) >= 4; }).length;
     var restants = arts.filter(function (a) { return !lus.has(a.id); }).length;
 
     var nbRecos = recosFiltrees().length;
@@ -586,8 +1153,36 @@
     return x && x.audio ? ' data-audio="' + esc(x.audio) + '"' : '';
   }
 
-  function boutonEcouter() {
-    return (PARLE || AUDIO)
+  function boutonsAvis(id) {
+    if (!AVIS_POSSIBLE) return '';
+    var v = avisDonnes[id] || '';
+    return '<span class="avis-fiche" role="group" aria-label="Votre avis sur cette fiche">' +
+      '<button type="button" data-act="avis" data-valeur="utile" aria-pressed="' + (v === 'utile') + '">Utile</button>' +
+      '<button type="button" data-act="avis" data-valeur="hors_sujet" aria-pressed="' + (v === 'hors_sujet') + '">Hors sujet</button>' +
+    '</span>';
+  }
+  /** Un second appui sur le même bouton retire l'avis. */
+  function donnerAvis(id, valeur, bouton, confirmer = signaler) {
+    var avant = avisDonnes[id] || null;
+    var avis = avant === valeur ? null : valeur;
+    fetch('api/avis', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: id, avis: avis, avant: avant }) })
+      .then(function (r) {
+        if (!r.ok) throw new Error(String(r.status));
+        if (avis) avisDonnes[id] = avis; else delete avisDonnes[id];
+        LS.ecrire('md.avis', avisDonnes);
+        var groupe = bouton.parentNode;
+        groupe.querySelectorAll('button').forEach(function (b) {
+          b.setAttribute('aria-pressed', String(b.dataset.valeur === avis));
+        });
+        confirmer(avis ? 'Merci, le tri de demain en tiendra compte' : 'Avis retiré');
+      })
+      .catch(function () { confirmer('Avis non enregistré, réessayez plus tard'); });
+  }
+
+  // Seulement là où un vrai fichier audio existe : la voix du navigateur ne
+  // tient pas lieu de lecture, c'est le retour des lectrices (11/2026).
+  function boutonEcouter(x) {
+    return (x && x.audio && AUDIO)
       ? '<button type="button" data-act="ecouter" aria-pressed="false">' + ICONES.haut + ' Écouter</button>'
       : '';
   }
@@ -611,16 +1206,19 @@
         (estReco ? x.titre_court || x.titreOriginal : x.titre_fr || x.titre) + (source ? ' (' + source + ')' : ''),
         x.accroche || '',
         estReco && x.ce_qui_change ? 'Ce qui change : ' + x.ce_qui_change : '',
-        '— Fiche MajorDoc, rédigée automatiquement à partir du résumé publié.'
+        '— Fiche MajorDoc, rédigée automatiquement à partir ' + (x.texteLu ? 'du texte de l\'article.' : 'du résumé publié.')
       ].filter(Boolean).join('\n\n'),
       url: lien || undefined
     };
   }
   function partager(bloc) {
-    var id = bloc.dataset.id, estReco = bloc.classList.contains('reco');
-    var x = (estReco ? recos() : articles()).concat(objetsGardes()).filter(function (y) { return y.id === id; })[0];
+    var id = bloc.dataset.id, estReco = bloc.classList.contains('reco') ||
+      (bloc.classList.contains('lecture-article') && articleEnLecture?._type === 'reco');
+    var x = bloc.classList.contains('lecture-article') ? articleEnLecture
+      : (estReco ? recos() : articles()).concat(objetsGardes()).find(function (y) { return y.id === id; });
     if (!x) return;
     var d = textePartage(x, estReco);
+    if (!window.MAJORDOC_INLINE) d.url = new URL(lienFiche(x._jour || etat.jour.date, x.id), location.href).href;
     if (navigator.share) {
       navigator.share(d).catch(function () { /* partage annulé : rien à dire */ });
       return;
@@ -642,8 +1240,8 @@
     if (ld) liens.push('<a class="lien" href="' + esc(ld) + '" target="_blank" rel="noopener">Texte intégral ↗</a>');
     if (le) liens.push('<a class="lien" href="' + esc(le) + '" target="_blank" rel="noopener">Europe PMC ↗</a>');
 
-    return '<article class="entree' + (lus.has(a.id) ? ' est-lu' : '') + (estGarde(a.id) ? ' est-garde' : '') + ((a.interet || 0) >= 4 ? ' majeur' : '') + (aff(a.theme) < 0 ? ' en-retrait' : '') + '"' +
-        ' id="art-' + i + '" data-id="' + esc(a.id) + '" data-i="' + i + '"' + attributAudio(a) + ' data-ouvert="' + (etat.tout ? 'true' : 'false') + '">' +
+    return '<article class="entree' + (lus.has(a.id) ? ' est-lu' : '') + (estGarde(a.id) ? ' est-garde' : '') + (pertinence(a) >= 4 ? ' majeur' : '') + (aff(a.theme) < 0 ? ' en-retrait' : '') + '"' +
+        ' id="art-' + i + '" data-id="' + esc(a.id) + '" data-i="' + i + '"' + attributAudio(a) + ' data-ouvert="' + (etat.tout || fichesOuvertes.has(a.id) ? 'true' : 'false') + '">' +
       '<div class="tete">' +
         '<span class="n">' + deuxChiffres(i + 1) + '</span>' +
         (estGarde(a.id) ? '<span class="marque-garde" title="Mise de côté">' + ICONES.marqueOn + '</span>' : '') +
@@ -651,38 +1249,38 @@
         '<span class="theme">' + esc(a.theme) + '</span>' +
         '<span class="sep"></span>' +
         '<span class="genre">' + esc(a.typeEtude || 'Article') + '</span>' +
-        ((a.interet || 0) >= 4 ? '<span class="fort">Fort intérêt</span>' : '') +
+        (pertinence(a) >= 4 ? '<span class="fort">Fort intérêt</span>' : '') +
         '<span class="cle">' + echelle(a.niveau_preuve) +
           '<span>Preuve ' + esc(NIVEAU_FEM[a.niveau_preuve] || 'non déterminée') + '</span></span>' +
       '</div>' +
       alerteChiffres(a) +
       '<h3 class="titre"><button type="button" data-role="basculer">' + surligne(a.titre_fr || a.titre, q) + '</button></h3>' +
-      '<p class="vo">' + esc(a.titre) + '</p>' +
       '<p class="accroche">' + surligne(a.accroche || '', q) + '</p>' +
       '<p class="source">' +
         '<span class="revue">' + esc(a.journal || a.journalAbrege || '') + '</span>' +
         rangBadge(a.rangRevue) +
         (a.date ? '<span>· ' + esc(dateCourte(a.date)) + '</span>' : '') +
         (a.accesLibre ? '<span class="libre">' + ICONES.cadenasOuvert + ' Accès libre</span>' : '') +
+        (a.texteLu ? '<span class="libre" title="Cette fiche a été rédigée à partir de l\'article complet, pas seulement de son résumé">Article lu en entier</span>' : '') +
       '</p>' +
-      '<div class="actions">' +
-        '<button class="deplier" type="button" data-role="basculer"><span class="fleche">' + ICONES.chevron + '</span><span>Fiche de lecture</span></button>' +
-        liens.join('') +
-        '<span class="droite">' +
-          boutonEcouter() + boutonPartager() +
-          '<button type="button" data-act="garde" aria-pressed="' + estGarde(a.id) + '">' +
-            (estGarde(a.id) ? ICONES.marqueOn + ' Gardé' : ICONES.marque + ' Garder') + '</button>' +
-          '<button type="button" data-act="lu" aria-pressed="' + lus.has(a.id) + '">' +
-            (lus.has(a.id) ? ICONES.coche + ' Lu' : ICONES.cercle + ' Marquer lu') + '</button>' +
-        '</span>' +
+      '<div class="actions actions-lecture">' +
+        '<button class="deplier" type="button" data-role="basculer"><span class="fleche">' + ICONES.chevron + '</span><span>Ouvrir la fiche</span></button>' +
+        '<button type="button" data-act="garde" aria-pressed="' + estGarde(a.id) + '">' +
+          (estGarde(a.id) ? ICONES.marqueOn + ' Gardé' : ICONES.marque + ' Garder') + '</button>' +
       '</div>' +
       '<div class="fiche">' +
-        bloc('Contexte', a.contexte) + bloc('Méthode', a.methode) + bloc('Résultats', a.resultats) + bloc('Conclusion', a.conclusion) +
         '<dl class="bloc pratique"><dt class="eyebrow">Pour la pratique</dt><dd>' + esc(a.pour_la_pratique || '—') + '</dd></dl>' +
-        bloc('Limites', a.limites) +
+        bloc('Résumé de l’étude', a.resume_etude) + bloc('Limites', a.limites) +
+        bloc('Contexte', a.contexte) + bloc('Méthode', a.methode) + bloc('Résultats', a.resultats) + bloc('Conclusion', a.conclusion) +
         (a.auteurs ? bloc('Auteurs', String(a.auteurs).slice(0, 260)) : '') +
         ((a.mots_cles || []).length ? bloc('Mots-clés', a.mots_cles.join(' · ')) : '') +
+        '<p class="vo">' + esc(a.titre) + '</p>' +
         resumeOrigine(a, jourSources) +
+        '<div class="actions actions-details">' + liens.join('') +
+          '<span class="droite">' + boutonsAvis(a.id) + boutonEcouter(a) + boutonPartager() +
+            '<button type="button" data-act="lu" aria-pressed="' + lus.has(a.id) + '">' +
+              (lus.has(a.id) ? ICONES.coche + ' Lu' : ICONES.cercle + ' Marquer lu') + '</button>' +
+          '</span></div>' +
       '</div>' +
     '</article>';
   }
@@ -715,7 +1313,7 @@
     return '<p class="verif-alerte">' +
       '<span class="verif-pastille" aria-hidden="true">!</span>' +
       '<span>' + n + (n > 1 ? ' chiffres sont absents' : ' chiffre est absent') +
-      ' du résumé d\'origine — <b>' + esc(v.absents.join(', ')) + '</b>. ' +
+      (x.texteLu ? ' du texte de l\'article' : ' du résumé d\'origine') + ' — <b>' + esc(v.absents.join(', ')) + '</b>. ' +
       'À vérifier dans l\'article avant de les citer.</span></p>';
   }
 
@@ -753,7 +1351,7 @@
         '<button class="deplier" type="button" data-role="basculer"><span class="fleche">' + ICONES.chevron + '</span><span>Détail</span></button>' +
         (lienSur(r.lien) ? '<a class="lien" href="' + esc(r.lien) + '" target="_blank" rel="noopener">Texte de référence ↗</a>' : '') +
         '<span class="droite">' +
-          boutonEcouter() + boutonPartager() +
+          boutonEcouter(r) + boutonPartager() +
           '<button type="button" data-act="garde" aria-pressed="' + estGarde(r.id) + '">' +
             (estGarde(r.id) ? ICONES.marqueOn + ' Gardé' : ICONES.marque + ' Garder') + '</button>' +
           '<button type="button" data-act="lu" aria-pressed="' + lus.has(r.id) + '">' +
@@ -915,7 +1513,8 @@
     var j = etat.jour;
     var src = (j.sourcesFr || []).concat(j.sources || []).map(function (s) {
       return '<dt>' + esc(s.label) + '</dt><dd' + (s.erreur ? ' class="ko"' : '') + '>' +
-        (s.erreur ? esc(s.erreur) : s.recus + ' retenus sur ' + s.total + ' · fenêtre ' + s.fenetre + ' j') + '</dd>';
+        (s.erreur ? esc(s.erreur) : s.recus + ' retenus sur ' + s.total + ' · fenêtre ' + s.fenetre + ' j' +
+          (s.via ? ' · via ' + esc(s.via) : '')) + '</dd>';
     }).join('');
 
     $('#pied').innerHTML =
@@ -926,6 +1525,8 @@
         : '') +
       '<p>Veille générée le ' + esc(j.genereLe ? new Date(j.genereLe).toLocaleString('fr-FR') : '—') +
       (j.modele ? ' · ' + esc(j.modele) : '') + (j.cout ? ' · ' + esc(j.cout) : '') + '</p>' +
+      (j.tri ? '<p>Tri clinique : ' + j.tri.retenus + ' fiche' + (j.tri.retenus > 1 ? 's' : '') + ' retenue' + (j.tri.retenus > 1 ? 's' : '') +
+        ' parmi ' + j.tri.candidats + ' article' + (j.tri.candidats > 1 ? 's' : '') + ' nouveaux. Le nombre de fiches dépend de ce qui a paru.</p>' : '') +
       (src ? '<dl>' + src + '</dl>' : '') +
       '<p>Sources : Europe PMC / MEDLINE-PubMed, Annales d\'Endocrinologie, et les flux des organismes français (HAS, sociétés savantes). ' +
       'Les fiches sont rédigées automatiquement à partir des résumés publiés : elles servent à décider quoi lire, ' +
@@ -1015,14 +1616,15 @@
   }
 
   function rendreVue() {
+    $('#une').hidden = etat.vue !== 'jour';
     if (etat.vue === 'gardes') return rendreGardes();
     if (etat.vue === 'archives') return rendreArchives();
     rendreRecos(); rendreFlux();
   }
   // Tout rendu reconstruit les cartes : une lecture en cours n'aurait plus de
   // bouton pour l'arrêter. On la coupe avant.
-  function rendre() { arreterLecture(); rendreUne(); rendreRail(); rendreVue(); rendrePied(); rendreJours(); majBarre(); }
-  function rafraichir() { arreterLecture(); rendreUne(); rendreRail(); rendreVue(); majBarre(); }
+  function rendre() { arreterLecture(); rendreUne(); rendreRail(); rendreVue(); rendrePied(); rendreJours(); majBarre(); rendreApp(); }
+  function rafraichir() { arreterLecture(); rendreUne(); rendreRail(); rendreVue(); majBarre(); rendreApp(); }
 
   /* ---------- interactions ---------- */
   $('#rail').addEventListener('click', function (e) {
@@ -1035,7 +1637,7 @@
     if (v) {
       etat.vue = v.dataset.vue;
       if (etat.vue !== 'archives') etat.archives = etat.archives;
-      rendreRail(); rendreVue();
+      rendreRail(); rendreVue(); majBarre();
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
@@ -1061,6 +1663,7 @@
       // reconstruirait la carte et ferait disparaître le bouton en cours.
       if (act.dataset.act === 'ecouter') { lire(bloc); return; }
       if (act.dataset.act === 'partager') { partager(bloc); return; }
+      if (act.dataset.act === 'avis') { donnerAvis(id, act.dataset.valeur, act); return; }
       if (act.dataset.act === 'lu') {
         lus.has(id) ? lus.delete(id) : lus.add(id);
         LS.ecrire('md.lus', Array.from(lus));
@@ -1080,7 +1683,15 @@
       return;
     }
     if (e.target.closest('[data-role="basculer"]')) {
+      if (vueMobile.matches && bloc.classList.contains('entree')) {
+        const a = (etat.vue === 'gardes' ? objetsGardes() : articles()).find(function (x) { return x.id === bloc.dataset.id; });
+        if (a && !a._partiel) return ouvrirLectureMobile(a);
+      }
       bloc.dataset.ouvert = bloc.dataset.ouvert === 'true' ? 'false' : 'true';
+      if (bloc.classList.contains('entree')) {
+        if (bloc.dataset.ouvert === 'true') fichesOuvertes.add(bloc.dataset.id);
+        else fichesOuvertes.delete(bloc.dataset.id);
+      }
     }
   }
   $('#flux').addEventListener('click', surClic);
@@ -1117,7 +1728,7 @@
     if (e.target.id === 'avis-voir') {
       $('#avis-action').hidden = true;
       etat.vue = 'gardes';
-      rendreRail(); rendreVue();
+      rendreRail(); rendreVue(); majBarre();
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   });
@@ -1252,9 +1863,24 @@
     sommairePanneau.showModal();
   }
 
-  $('#barre-sommaire').addEventListener('click', ouvrirSommaire);
-  $('#barre-haut').addEventListener('click', function () {
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+  $('#une').addEventListener('click', function (e) {
+    if (e.target.closest('[data-sommaire]')) ouvrirSommaire();
+    const lien = e.target.closest('[data-lire]');
+    if (lien && vueMobile.matches && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+      e.preventDefault();
+      ouvrirFiche(lien.dataset.lire);
+    }
+  });
+  barre.addEventListener('click', function (e) {
+    var b = e.target.closest('button[data-vue]');
+    if (!b) return;
+    etat.vue = b.dataset.vue;
+    arreterLecture();
+    rendreRail();
+    rendreVue();
+    majBarre();
+    var cible = etat.vue === 'jour' ? $('#une') : $('#recos')?.parentElement;
+    if (cible) cible.scrollIntoView({ block: 'start' });
   });
   $('#sommaire-fermer').addEventListener('click', function () { sommairePanneau.close(); });
   $('#sommaire-liste').addEventListener('click', function (e) {
@@ -1276,12 +1902,12 @@
       n'aurait rien à offrir que la page ne montre déjà. */
   function majBarre() {
     if (!barre) return;
-    var enVue = etat.vue === 'jour' && !sommairePanneau.open;
-    var n = enVue ? filtres().length : 0;
-    barre.hidden = !(enVue && n > 1 && window.scrollY > 500);
-    $('#barre-n').textContent = n ? String(n) : '';
+    barre.hidden = !etat.jour;
+    barre.querySelectorAll('button[data-vue]').forEach(function (b) {
+      if (b.dataset.vue === etat.vue) b.setAttribute('aria-current', 'page');
+      else b.removeAttribute('aria-current');
+    });
   }
-  window.addEventListener('scroll', majBarre, { passive: true });
 
   var prefs = $('#prefs');
   $('#prefs-voix').addEventListener('click', function (e) {
@@ -1308,7 +1934,7 @@
     });
   }
 
-  $('#prefs-ouvrir').addEventListener('click', function () { rendrePrefs(); rendrePrefsVoix(); prefs.showModal(); });
+  $('#prefs-ouvrir').addEventListener('click', function () { replacerReglagesBureau(); rendrePrefs(); rendrePrefsVoix(); afficherPush(); prefs.showModal(); });
   $('#prefs-fermer').addEventListener('click', function () { arreterLecture(); prefs.close(); });
   $('#prefs-liste').addEventListener('click', function (e) {
     var b = e.target.closest('button[data-pref-theme]');
@@ -1330,7 +1956,7 @@
 
   var aide = $('#aide');
   $('#aide-ouvrir').addEventListener('click', function () { aide.showModal(); });
-  $('#prefs-aide').addEventListener('click', function () { arreterLecture(); prefs.close(); aide.showModal(); });
+  $('#prefs-aide').addEventListener('click', function () { arreterLecture(); if (prefs.open) prefs.close(); aide.showModal(); });
   $('#aide-fermer').addEventListener('click', function () { aide.close(); });
 
   /* ---------- clavier ---------- */
@@ -1346,7 +1972,7 @@
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     var champ = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
     if (champ) { if (e.key === 'Escape') e.target.blur(); return; }
-    if (aide.open || panneau.open || prefs.open) return;
+    if (aide.open || panneau.open || prefs.open || lecture.open) return;
     var n = [].slice.call(document.querySelectorAll('.entree'));
     var c = n[etat.curseur];
     if (e.key === '/') { e.preventDefault(); $('#q').focus(); $('#q').select(); }
@@ -1363,5 +1989,91 @@
     else if (e.key === 'd') { e.preventDefault(); $('#tout').click(); }
   });
 
-  demarrer();
+  var push = null;
+  var prefsPush = $('#prefs-push');
+  async function preparerPush() {
+    if (window.MAJORDOC_INLINE || !window.isSecureContext || !navigator.serviceWorker) return;
+    $('#prefs-alertes').hidden = false;
+    $('#prefs-alertes-inactives').hidden = true;
+    if (!window.PushManager || !window.Notification) return afficherPush();
+    try {
+      await navigator.serviceWorker.register('./sw.js');
+      var reg = await navigator.serviceWorker.ready;
+      var cle = (await json('api/push/cle')).publique;
+      push = { reg: reg, cle: cle, sub: await reg.pushManager.getSubscription() };
+    } catch { /* Le bulletin reste indépendant du service d’alertes. */ }
+    afficherPush();
+  }
+
+  function afficherPush() {
+    if ($('#prefs-alertes').hidden || !etat.jour) return;
+    var config = LS.lire('md.push', {});
+    var themes = etat.jour.themes || [];
+    var choix = config.themes || themes.filter(function (theme) { return aff(theme) > 0; });
+    var actif = !!(push?.sub && config.actif);
+    var intro = '<h3 class="prefs-section">Articles prioritaires</h3>';
+    if (!window.PushManager || !window.Notification) {
+      prefsPush.innerHTML = intro + '<p class="prefs-intro">Sur iPhone, ouvrez MajorDoc depuis l’écran d’accueil pour activer les alertes.</p>';
+      return;
+    }
+    if (!push || !themes.length) {
+      prefsPush.innerHTML = intro + '<p class="prefs-intro">Les alertes sont temporairement indisponibles.</p>';
+      return;
+    }
+    if (Notification.permission === 'denied') {
+      prefsPush.innerHTML = intro + '<p class="prefs-intro">Autorisez les notifications de MajorDoc dans les réglages de l’appareil.</p>';
+      return;
+    }
+    prefsPush.innerHTML = intro +
+      '<p class="prefs-intro">Une alerte maximum par jour si un article prioritaire correspond à vos thèmes.</p>' +
+      '<div class="push-themes">' + themes.map(function (theme) {
+        return '<label><input type="checkbox" value="' + esc(theme) + '"' + (choix.includes(theme) ? ' checked' : '') +
+          '><span>' + esc(theme) + '</span></label>';
+      }).join('') + '</div>' +
+      '<div class="push-actions"><button type="button" class="ctrl" data-push="activer">' +
+      (actif ? 'Enregistrer les thèmes' : 'Activer les alertes') + '</button>' +
+      (actif ? '<button type="button" class="ctrl" data-push="desactiver">Désactiver</button>' : '') +
+      '</div><p class="prefs-intro" role="status" id="push-statut">' + (actif ? 'Alertes activées sur cet appareil.' : '') + '</p>';
+  }
+
+  prefsPush.addEventListener('click', async function (event) {
+    var bouton = event.target.closest('[data-push]');
+    if (!bouton || !push) return;
+    var config = LS.lire('md.push', {});
+    var activer = bouton.dataset.push === 'activer';
+    var themes = Array.from(prefsPush.querySelectorAll('input:checked'), function (i) { return i.value; });
+    var statut = $('#push-statut');
+    if (activer && !themes.length) { statut.textContent = 'Choisissez au moins un thème.'; return; }
+    var jeton = config.jeton || Array.from(crypto.getRandomValues(new Uint8Array(32)), function (n) {
+      return n.toString(16).padStart(2, '0');
+    }).join('');
+    LS.ecrire('md.push', { ...config, jeton: jeton });
+    var boutons = prefsPush.querySelectorAll('button');
+    boutons.forEach(function (b) { b.disabled = true; });
+    try {
+      var options = { method: activer ? 'PUT' : 'DELETE', headers: { Authorization: 'Bearer ' + jeton } };
+      if (activer) {
+        // L’appel à subscribe part du geste, avant toute requête réseau.
+        if (!push.sub) push.sub = await push.reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: push.cle });
+        options.headers['Content-Type'] = 'application/json';
+        options.body = JSON.stringify({ abonnement: push.sub, themes: themes });
+      }
+      var r = await fetch('api/push/abonnement', options);
+      if (!r.ok) throw new Error(String(r.status));
+      if (!activer && push.sub) {
+        await push.sub.unsubscribe().catch(function () {});
+        push.sub = null;
+      }
+      LS.ecrire('md.push', { jeton: jeton, actif: activer, themes: activer ? themes : config.themes });
+      afficherPush();
+      $('#push-statut').textContent = activer ? 'Alertes activées sur cet appareil.' : 'Alertes désactivées.';
+    } catch {
+      statut.textContent = Notification.permission === 'denied'
+        ? 'L’accès aux notifications a été refusé sur cet appareil.'
+        : 'Réglage non enregistré. Réessayez dans un instant.';
+    } finally { boutons.forEach(function (b) { b.disabled = false; }); }
+  });
+
+  app.hidden = !vueMobile.matches;
+  demarrer().then(preparerPush);
 })();

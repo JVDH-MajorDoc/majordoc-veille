@@ -6,12 +6,12 @@
 <title>MajorDoc — veille du jour</title>
 <meta name="description" content="La veille bibliographique du jour, résumée et traduite en français." />
 <meta name="color-scheme" content="light dark" />
-<meta name="theme-color" content="#f6f4ef" media="(prefers-color-scheme: light)" />
-<meta name="theme-color" content="#14171a" media="(prefers-color-scheme: dark)" />
+<meta name="theme-color" content="#F6F1E8" />
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml" />
 <link rel="apple-touch-icon" href="assets/apple-touch-icon.png" />
 <meta name="apple-mobile-web-app-title" content="MajorDoc" />
 <meta name="mobile-web-app-capable" content="yes" />
+<link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" href="assets/fonts/newsreader-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
 <link rel="preload" href="assets/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
 <link rel="stylesheet" href="assets/app.css" />
@@ -22,9 +22,34 @@
     document.documentElement.dataset.theme =
       p === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : p;
   } catch (e) {}
+  document.querySelector('meta[name="theme-color"]').content = document.documentElement.dataset.theme === 'dark' ? '#1a1e22' : '#F6F1E8';
 </script>
 </head>
 <body>
+
+<section id="application-mobile" class="application-mobile" hidden aria-label="MajorDoc mobile">
+  <header class="app-entete">
+    <button class="app-marque" type="button" data-app-onglet="jour" aria-label="MajorDoc, aujourd’hui">MajorDoc<span>.</span></button>
+    <button class="app-date" type="button" data-app-onglet="explorer" id="app-date"></button>
+  </header>
+  <main class="app-corps" id="app-corps">
+    <h1 id="app-titre" tabindex="-1">Aujourd’hui</h1>
+    <div id="app-message" role="status"></div>
+    <section id="app-explorer" hidden>
+      <label class="app-recherche">Rechercher<input type="search" id="app-recherche" placeholder="Un sujet ou une date" autocomplete="off"></label>
+      <div id="app-resultats"></div>
+    </section>
+    <button type="button" class="app-prefs-retour" id="app-prefs-retour" hidden>‹ Réglages</button>
+    <section id="app-prefs" hidden aria-label="Préférences"></section>
+    <div id="app-contenu"><p>Chargement du bulletin…</p></div>
+  </main>
+  <nav class="app-navigation" aria-label="Navigation principale">
+    <button type="button" data-app-onglet="jour"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5zM8 8h8m-8 4h8m-8 4h5"/></svg>Aujourd’hui</button>
+    <button type="button" data-app-onglet="explorer"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4 4"/></svg>Explorer</button>
+    <button type="button" data-app-onglet="gardes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10v16l-5-4-5 4z"/></svg>Gardés</button>
+    <button type="button" id="app-reglages" data-app-onglet="reglages"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h3m4 0h7M5 17h7m4 0h3"/><circle cx="10" cy="7" r="2"/><circle cx="14" cy="17" r="2"/></svg>Réglages</button>
+  </nav>
+</section>
 
 <header class="masthead">
   <div class="masthead-in">
@@ -45,7 +70,7 @@
       <svg class="ico" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6l3-3 3 3M5 10l3 3 3-3"/></svg>
       <span>Tout déplier</span>
     </button>
-    <button class="ctrl" id="prefs-ouvrir" aria-haspopup="dialog" aria-label="Mes réglages — thèmes suivis et lecture vocale" title="Mes réglages">
+    <button class="ctrl" id="prefs-ouvrir" aria-haspopup="dialog" aria-label="Mes réglages" title="Mes réglages">
       <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M2 4.5h7.2M13.8 4.5H14M2 11.5h0.2M6.8 11.5H14"/><circle cx="11.5" cy="4.5" r="1.9"/><circle cx="4.5" cy="11.5" r="1.9"/></svg>
     </button>
     <button class="ctrl" id="theme" aria-label="Changer de thème" title="Thème">◐</button>
@@ -77,14 +102,20 @@
 <div class="avis-action" id="avis-action" role="status" aria-live="polite" hidden></div>
 
 <nav class="barre-pouce" id="barre-pouce" aria-label="Accès rapide" hidden>
-  <button type="button" id="barre-sommaire">
-    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h8"/></svg>
-    <span>Sommaire</span><span class="n" id="barre-n"></span>
-  </button>
-  <button type="button" id="barre-haut" aria-label="Revenir en haut">
-    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V3M3.5 7.5L8 3l4.5 4.5"/></svg>
-  </button>
+  <button type="button" data-vue="jour">Aujourd’hui</button>
+  <button type="button" data-vue="gardes">Gardés</button>
+  <button type="button" data-vue="archives">Archives</button>
 </nav>
+
+<dialog class="lecture-mobile" id="lecture-mobile" aria-labelledby="lecture-titre">
+  <header class="lecture-barre"><button type="button" id="lecture-retour">‹ Bulletin</button><span id="lecture-position"></span></header>
+  <div class="lecture-corps" id="lecture-corps"></div>
+  <footer class="lecture-actions">
+    <button type="button" id="lecture-garder" aria-pressed="false">Garder</button>
+    <button type="button" id="lecture-partager" hidden>Partager</button>
+    <button type="button" id="lecture-suivante" class="lecture-suivante">Suivante ›</button>
+  </footer>
+</dialog>
 
 <dialog class="aide sommaire-panneau" id="sommaire-panneau" aria-labelledby="sommaire-titre">
   <button class="fermer-x" type="button" aria-label="Fermer"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
@@ -111,35 +142,32 @@
   <button class="fermer-x" type="button" aria-label="Fermer"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
   <h2 id="prefs-titre">Mes réglages</h2>
 
-  <h3 class="prefs-section">Affichage</h3>
-  <div class="prefs-ligne">
-    <span class="prefs-theme"><span class="prefs-nom">Thème</span>
-      <span class="prefs-n">Auto : suit l'appareil</span></span>
-    <span class="prefs-choix" id="prefs-theme" role="group" aria-label="Thème d'affichage">
-      <button type="button" data-theme-pref="auto">Auto</button>
-      <button type="button" data-theme-pref="light">Clair</button>
-      <button type="button" data-theme-pref="dark">Sombre</button>
-    </span>
+  <div id="prefs-bureau">
+    <section id="prefs-section-alertes" class="prefs-groupe">
+      <div id="prefs-alertes" hidden><div id="prefs-push"></div></div>
+      <p id="prefs-alertes-inactives" class="prefs-intro">Les notifications sont disponibles dans MajorDoc installé sur l’écran d’accueil.</p>
+    </section>
+    <section id="prefs-section-themes" class="prefs-groupe">
+      <h3 class="prefs-section">Mes thèmes</h3>
+      <p class="prefs-intro">À pertinence égale, les thèmes suivis passent en premier. Les thèmes en retrait restent accessibles.</p>
+      <div class="prefs-liste" id="prefs-liste"></div>
+    </section>
+    <section id="prefs-section-apparence" class="prefs-groupe">
+      <h3 class="prefs-section">Apparence</h3>
+      <p class="prefs-intro">Le mode Auto suit l’apparence de l’appareil.</p>
+      <div class="prefs-choix" id="prefs-theme" role="group" aria-label="Thème d’affichage">
+        <button type="button" data-theme-pref="auto">Auto</button>
+        <button type="button" data-theme-pref="light">Clair</button>
+        <button type="button" data-theme-pref="dark">Sombre</button>
+      </div>
+    </section>
+    <section id="prefs-section-lecture" class="prefs-groupe">
+      <div class="prefs-voix" id="prefs-voix" hidden></div>
+      <button type="button" class="prefs-essai" id="prefs-aide">Comment ça marche</button>
+    </section>
   </div>
-  <div class="prefs-ligne">
-    <span class="prefs-theme"><span class="prefs-nom">Mode d'emploi</span></span>
-    <button type="button" class="prefs-essai" id="prefs-aide">Comment ça marche</button>
-  </div>
 
-  <h3 class="prefs-section">Mes thèmes</h3>
-  <p class="prefs-intro">
-    <b>Suivi de près</b> ouvre votre board. <b>En retrait</b> descend en fin de page,
-    estompé — jamais supprimé.
-  </p>
-  <div class="prefs-liste" id="prefs-liste"></div>
-
-  <h3 class="prefs-section">Lecture vocale</h3>
-  <div class="prefs-voix" id="prefs-voix"></div>
-
-  <p class="prefs-note">
-    Ces réglages sont propres à ce navigateur : à refaire une fois sur chaque
-    poste où vous consultez la veille.
-  </p>
+  <p class="prefs-note">Ces réglages s’appliquent à cet appareil.</p>
   <button class="ctrl fermer" id="prefs-fermer">Fermer</button>
 </dialog>
 
@@ -153,7 +181,7 @@
   </p>
   <p style="color: var(--ink-2); margin: 14px 0 0; font-size: 14px;">
     Le bouton à curseurs, en haut, ouvre <b>Mes réglages</b> (thème clair ou sombre,
-    lecture vocale, et <b>Mes thèmes</b>) : chacun y règle son ordre de
+    et <b>Mes thèmes</b>) : chacun y règle son ordre de
     lecture — les thèmes suivis de près en tête, ceux qui ne relèvent pas de sa pratique
     en retrait. Le <b>signet</b> sous chaque fiche la range dans <b>Mis de côté</b>, dans la colonne de gauche.
     Son contenu y est recopié : elle reste lisible même quand sa journée s'éloigne.
@@ -182,12 +210,18 @@
     Sous le titre, la mention en petites capitales à côté du nom de la revue
     (<b>revue de référence</b>, <b>majeure</b>, <b>de spécialité</b>, <b>à large spectre</b>)
     indique la place que le cabinet a donnée à cette revue dans son barème de tri ;
-    l'infobulle en donne le poids exact. Le bouton <b>Écouter</b> fait lire la fiche
-    à voix haute par le navigateur — utile entre deux consultations, ou en voiture ;
-    <b>Partager</b> l'envoie à une consœur (Messages, WhatsApp, Mail).
+    l'infobulle en donne le poids exact. <b>Partager</b> envoie la fiche à une consœur
+    (Messages, WhatsApp, Mail). <b>Utile</b> et <b>Hors sujet</b> servent à affiner le tri :
+    l'avis est anonyme, et les veilles suivantes en tiennent compte.
+  </p>
+  <p style="color: var(--ink-2); margin: 14px 0 0; font-size: 14px;">
+    Chaque matin, un premier tri écarte ce qui ne mérite pas votre temps : le nombre
+    de fiches varie donc selon ce qui a paru. Le lundi, la veille s'ouvre sur les
+    lectures à retenir de la semaine écoulée.
   </p>
   <p style="color: var(--ink-3); font-size: 12.5px; margin-top: 18px;">
-    Les fiches sont rédigées à partir des résumés publiés. Elles servent à décider quoi lire —
+    Les fiches sont rédigées à partir des résumés publiés, ou de l'article entier
+    quand il est en accès libre (mention « Article lu en entier »). Elles servent à décider quoi lire —
     elles ne remplacent pas l'article et n'engagent aucune décision clinique.
   </p>
   <button class="ctrl fermer" id="aide-fermer">Fermer</button>

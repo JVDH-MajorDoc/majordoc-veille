@@ -61,6 +61,10 @@ retablir() {
     printf '\n\033[1m  Retour à la version précédente (%s).\033[0m\n' "$SAUVEGARDE" >&2
     rm -rf "$CIBLE/src" "$CIBLE/tests" "$CIBLE/deploy"
     cp -a "$SAUVEGARDE/." "$CIBLE/" && chown -R "$UTILISATEUR:$UTILISATEUR" "$CIBLE"
+    if [ -f "$SAUVEGARDE/package-lock.json" ]; then
+      (cd "$CIBLE" && sudo_majordoc npm ci --omit=dev --ignore-scripts) || true
+    fi
+    systemctl restart majordoc-avis.service 2>/dev/null || true
   fi
   relancer_timer
 }
@@ -72,7 +76,7 @@ systemctl stop majordoc.timer 2>/dev/null || echo "     (timer déjà arrêté)"
 dire "2/6  Sauvegarde du code en place → $SAUVEGARDE"
 # Le site publié et les données pèsent : on ne sauvegarde que ce qu'on remplace.
 mkdir -p "$SAUVEGARDE"
-for x in src tests deploy package.json README.md INSTALLATION.md config.json; do
+for x in src tests deploy package.json package-lock.json README.md INSTALLATION.md config.json; do
   [ -e "$CIBLE/$x" ] && cp -a "$CIBLE/$x" "$SAUVEGARDE/"
 done
 echo "     Retour en arrière, si besoin plus tard :"
@@ -83,10 +87,13 @@ COPIE_FAITE=1
 rm -rf "$CIBLE/src" "$CIBLE/tests" "$CIBLE/deploy"
 cp -a "$SOURCE/src" "$SOURCE/deploy" "$CIBLE/"
 [ -d "$SOURCE/tests" ] && cp -a "$SOURCE/tests" "$CIBLE/"
-for f in package.json README.md INSTALLATION.md; do
+for f in package.json package-lock.json README.md INSTALLATION.md; do
   [ -f "$SOURCE/$f" ] && cp -a "$SOURCE/$f" "$CIBLE/"
 done
 chown -R "$UTILISATEUR:$UTILISATEUR" "$CIBLE"
+if [ -f "$CIBLE/package-lock.json" ]; then
+  (cd "$CIBLE" && sudo_majordoc npm ci --omit=dev --ignore-scripts)
+fi
 echo "     config.json, .env et data/ n'ont pas été touchés."
 
 dire "4/6  Réglages nouveaux dans l'archive"
@@ -141,6 +148,26 @@ if [ -d /etc/systemd/system ] && [ ! -f /etc/systemd/system/majordoc-fraicheur.t
   systemctl daemon-reload && systemctl enable --now majordoc-fraicheur.timer >/dev/null 2>&1 \
     && echo "     Contrôle de fraîcheur installé : alerte si la veille n'est pas republiée (chaque jour, 9 h 45)." \
     || echo "     Contrôle de fraîcheur copié, mais pas activé : systemctl enable --now majordoc-fraicheur.timer"
+fi
+
+# L'unité principale évolue avec le code (reprises du 05/11/2026). Elle vit hors
+# de l'installation : sans cette copie, le réglage resterait lettre morte.
+if [ -f /etc/systemd/system/majordoc.service ] && ! cmp -s "$CIBLE/deploy/majordoc.service" /etc/systemd/system/majordoc.service; then
+  cp "$CIBLE/deploy/majordoc.service" /etc/systemd/system/majordoc.service
+  systemctl daemon-reload && echo "     Unité majordoc.service mise à jour."
+fi
+
+# Le service des avis et la sauvegarde s'installent d'eux-mêmes s'ils manquent.
+if [ -d /etc/systemd/system ]; then
+  for u in majordoc-avis.service majordoc-sauvegarde.service majordoc-sauvegarde.timer; do
+    cmp -s "$CIBLE/deploy/$u" "/etc/systemd/system/$u" || cp "$CIBLE/deploy/$u" /etc/systemd/system/
+  done
+  systemctl daemon-reload
+  systemctl enable --now majordoc-sauvegarde.timer >/dev/null 2>&1 || echo "     Sauvegarde non activée : systemctl enable --now majordoc-sauvegarde.timer"
+  systemctl enable majordoc-avis.service >/dev/null 2>&1 || true
+  systemctl restart majordoc-avis.service 2>/dev/null || echo "     Service des avis non démarré : journalctl -u majordoc-avis.service"
+  [ ! -d /etc/nginx ] || grep -qs 'api/avis' /etc/nginx/sites-available/majordoc \
+    || echo "     nginx : ajouter le bloc location /api/avis (deploy/nginx-majordoc.conf), sinon les boutons d'avis échouent."
 fi
 
 dire "5/6  Contrôles"

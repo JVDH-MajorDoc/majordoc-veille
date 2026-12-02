@@ -1,0 +1,26 @@
+# MajorDoc — réception des avis des médecins sur les fiches (cf. src/avis.mjs)
+# Écoute en local uniquement ; nginx lui transmet POST /api/avis.
+[Unit]
+Description=MajorDoc — avis des lecteurs
+After=network.target
+
+[Service]
+User=majordoc
+Group=majordoc
+WorkingDirectory=/opt/majordoc
+ExecStart=/usr/bin/node /opt/majordoc/src/avis.mjs
+Restart=always
+RestartSec=5
+
+# Durcissement : il ne peut écrire que dans data/.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/majordoc/data
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+
+[Install]
+WantedBy=multi-user.target

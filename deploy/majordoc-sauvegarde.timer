@@ -1,0 +1,10 @@
+# MajorDoc — sauvegarde quotidienne, avant la veille du matin.
+[Unit]
+Description=MajorDoc — sauvegarde quotidienne
+
+[Timer]
+OnCalendar=*-*-* 04:30:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
