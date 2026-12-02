@@ -2,9 +2,9 @@
 //
 // Produit un dossier `site/` prêt à déposer sur un serveur web :
 //
-//   site/index.html                    renvoie vers la v2 (site/v2/, cf. construireV2)
-//   site/ancienne.html                 l'ancienne version, toujours servie
-//   site/assets/{app.css, app.js, favicon.svg, fonts/*.woff2}
+//   site/index.html                    renvoie vers l'application (site/v2/, cf. construireV2)
+//   site/v2/                           l'application (src/app)
+//   site/assets/{favicon.svg, icônes, fonts/*.woff2}
 //   site/data/index.json               liste des journées disponibles
 //   site/data/AAAA-MM-JJ.json          une journée
 //   site/data/AAAA-MM-JJ-sources.json  les résumés d'origine de cette journée
@@ -16,8 +16,6 @@
 // la lectrice déplie « Résumé d'origine ».
 //
 // Publier une nouvelle journée = envoyer deux petits fichiers JSON.
-// L'option --inline produit en plus un board.html totalement autonome
-// (polices comprises) : un seul fichier à transmettre par mail.
 
 import { readFile, writeFile, readdir, mkdir, copyFile, rm } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
@@ -27,7 +25,7 @@ import { purgerAudio } from './voix.mjs';
 
 const JOURS_INDEX = 0;   // 0 = toutes les journées conservées sur disque
 
-export async function construire({ racine, digest, sortie, inline = false, joursIndex = JOURS_INDEX, conservation = 0, retentionAudio = 0 }) {
+export async function construire({ racine, digest, sortie, joursIndex = JOURS_INDEX, conservation = 0, retentionAudio = 0 }) {
   const theme = path.join(racine, 'src', 'theme');
   const site = sortie ?? path.join(racine, 'site');
   const assets = path.join(site, 'assets');
@@ -36,23 +34,9 @@ export async function construire({ racine, digest, sortie, inline = false, jours
   await mkdir(path.join(assets, 'fonts'), { recursive: true });
   await mkdir(data, { recursive: true });
 
-  // 1. Gabarit et ressources statiques.
-  //    Le CSS et le JS sont mis en cache un mois par le serveur : sans empreinte
-  //    dans l'URL, une mise à jour resterait invisible pour les lecteurs jusqu'à
-  //    ce qu'ils vident leur cache à la main. On suffixe donc chaque adresse d'un
-  //    condensé du contenu — il change quand le fichier change, et pas autrement.
-  const css = await readFile(path.join(theme, 'app.css'), 'utf8');
-  const js = await readFile(path.join(theme, 'app.js'), 'utf8');
-  const empreinte = (t) => createHash('sha1').update(t).digest('hex').slice(0, 8);
-
-  await writeFile(path.join(assets, 'app.css'), css);
-  await writeFile(path.join(assets, 'app.js'), js);
-  // L'ancienne version reste servie, sous ancienne.html : mêmes ressources,
-  // mêmes données, mêmes réglages (localStorage est partagé).
-  const ancienne = (await readFile(path.join(theme, 'index.html'), 'utf8'))
-    .replace('href="assets/app.css"', `href="assets/app.css?v=${empreinte(css)}"`)
-    .replace('src="assets/app.js"', `src="assets/app.js?v=${empreinte(js)}"`);
-  await writeFile(path.join(site, 'ancienne.html'), ancienne);
+  // 1. Ressources communes : icônes, manifeste, service worker, polices.
+  //    Ce que publiait l'ancienne présentation part : on ne sert plus qu'une version.
+  for (const f of ANCIENNE_PRESENTATION) await rm(path.join(site, f), { force: true });
   await writeFile(path.join(assets, 'favicon.svg'), FAVICON);
   // Icône d'écran d'accueil iOS/iPadOS : la porte d'entrée sans friction sur
   // l'appareil où la veille se lit le plus souvent.
@@ -122,18 +106,11 @@ export async function construire({ racine, digest, sortie, inline = false, jours
   // Index de recherche de la v2 : une ligne courte par fiche, plutôt que de
   // télécharger toutes les journées pour chercher un mot.
   await writeFile(path.join(data, 'recherche.json'), JSON.stringify({ fiches: recherche }));
-  // L'adresse du site ouvre la v2 ; sans elle (src/app absent), l'ancienne.
-  const v2 = await construireV2(racine, site);
-  await writeFile(path.join(site, 'index.html'), v2 ? REDIRECTION : ancienne);
+  // L'adresse du site ouvre l'application.
+  if (!await construireV2(racine, site)) throw new Error('src/app/index.html introuvable : rien à publier.');
+  await writeFile(path.join(site, 'index.html'), REDIRECTION);
 
-  // 4. Fichier autonome facultatif
-  let fichierInline = null;
-  if (inline && digest) {
-    fichierInline = path.join(racine, 'board.html');
-    await writeFile(fichierInline, await autonome({ theme, digest }));
-  }
-
-  return { site, jours: jours.length, inline: fichierInline };
+  return { site, jours: jours.length };
 }
 
 /** Ce que la recherche de la v2 sait d'une fiche (cf. src/app/js/donnees.js). */
@@ -150,7 +127,7 @@ export function entreesRecherche(d) {
 }
 
 /**
- * La v2 (src/app) est servie sous /v2/ ; la racine du site y renvoie. Modules
+ * L'application (src/app) est servie sous /v2/ ; la racine du site y renvoie. Modules
  * natifs sans outil de build : une table d'import donne à chaque fichier une
  * adresse suffixée de son empreinte, pour que le cache d'un mois ne fige rien.
  */
@@ -190,31 +167,6 @@ export async function construireV2(racine, site) {
   return sortie;
 }
 
-/** Assemble un HTML unique : CSS + JS + polices en base64, données inlinées. */
-async function autonome({ theme, digest }) {
-  let css = await readFile(path.join(theme, 'app.css'), 'utf8');
-  const police = async (nom) => (await readFile(path.join(theme, 'fonts', nom))).toString('base64');
-  for (const nom of await readdir(path.join(theme, 'fonts'))) {
-    css = css.replaceAll(`./fonts/${nom}`, `data:font/woff2;base64,${await police(nom)}`);
-  }
-  const js = await readFile(path.join(theme, 'app.js'), 'utf8');
-  const html = await readFile(path.join(theme, 'index.html'), 'utf8');
-
-  // Toutes les substitutions passent par une fonction : sinon les motifs
-  // « $& » présents dans le code source seraient interprétés par String.replace.
-  return html
-    .replace(/<link rel="preload"[^>]*>\s*/g, '')
-    .replace(/<link rel="apple-touch-icon"[^>]*>\s*/g, '')
-    .replace('<link rel="icon" href="assets/favicon.svg" type="image/svg+xml" />',
-      () => `<link rel="icon" href="data:image/svg+xml;base64,${Buffer.from(FAVICON).toString('base64')}" />`)
-    .replace('<link rel="stylesheet" href="assets/app.css" />', () => `<style>${css}</style>`)
-    .replace('<script src="assets/app.js"></script>', () => `<script>${js.replace(/<\/script/gi, '<\\/script')}</script>`)
-    .replace(
-      /\/\*__DATA__\*\/[\s\S]*?\/\*__FIN__\*\//,
-      () => '/*__DATA__*/' + JSON.stringify(digest).replace(/<\/script/gi, '<\\/script') + '/*__FIN__*/'
-    );
-}
-
 /**
  * La page d'accueil du site renvoie vers la v2 (servie sous /v2/, d'où elle
  * atteint ../data, ../api et ../sw.js). La requête et le fragment suivent :
@@ -239,6 +191,14 @@ const REDIRECTION = `<!doctype html>
 </body>
 </html>
 `;
+
+/** Publiés par l'ancienne présentation, retirés à la construction suivante. */
+const ANCIENNE_PRESENTATION = [
+  'ancienne.html', 'assets/app.js', 'assets/app.css',
+  'assets/fonts/inter-latin-wght-normal.woff2', 'assets/fonts/inter-latin-ext-wght-normal.woff2',
+  'assets/fonts/newsreader-latin-wght-italic.woff2', 'assets/fonts/newsreader-latin-ext-wght-normal.woff2',
+  'assets/fonts/newsreader-latin-ext-wght-italic.woff2',
+];
 
 const FAVICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
   <rect width="32" height="32" rx="5" fill="#16324a"/>

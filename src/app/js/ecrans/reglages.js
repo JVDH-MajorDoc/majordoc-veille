@@ -78,7 +78,6 @@ export async function rendre(ctx) {
       `<p>Veille bibliographique${index?.specialite ? ' en ' + esc(index.specialite.toLowerCase()) : ''}, résumée en français à partir des résumés publiés et, quand il est libre, du texte intégral.</p>` +
       (index?.misAJour ? `<p>Dernière publication : ${esc(dateLongue(index.misAJour.slice(0, 10)))}.</p>` : '') +
       '<p>Les fiches sont rédigées automatiquement : elles orientent la lecture, elles ne remplacent pas la source.</p>' +
-      '<p><a href="../ancienne.html">Ouvrir l’ancienne présentation</a> : mêmes bulletins, mêmes fiches lues et gardées.</p>' +
     '</div></section></div>';
 }
 

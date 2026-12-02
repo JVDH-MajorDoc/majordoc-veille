@@ -1,4 +1,4 @@
-// MajorDoc — service worker, commun à l'ancienne version (/) et à la v2 (/v2/).
+// MajorDoc — service worker du site (portée /, application sous /v2/).
 //
 // Hors ligne (ascenseur, sous-sol, avion) :
 //   · les fichiers à empreinte (?v=…) et les polices : cache d'abord, ils ne

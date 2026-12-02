@@ -103,14 +103,11 @@ test('nouvelle lectrice : pas de mot d’accueil', async ({ page }) => {
   await expect(page.locator('.vue .bienvenue')).toHaveCount(0);
 });
 
-test('l’ancienne présentation reste ouverte depuis Réglages', async ({ page }) => {
+test('l’ancienne présentation n’est plus servie', async ({ page, request }) => {
+  expect((await request.get('/ancienne.html')).status()).toBe(404);
   await page.goto('/v2/#/reglages');
-  await page.getByRole('link', { name: 'Ouvrir l’ancienne présentation' }).click();
-  await expect(page).toHaveURL(/\/ancienne\.html$/);
-  await expect(page).toHaveTitle(/MajorDoc/);
-  // Elle ne renvoie pas vers la v2 d'elle-même.
-  await page.waitForTimeout(800);
-  await expect(page).toHaveURL(/\/ancienne\.html/);
+  await expect(page.locator('#reglages h2', { hasText: 'À propos' })).toBeVisible();
+  await expect(page.locator('a[href*="ancienne"]')).toHaveCount(0);
 });
 
 test('hors ligne : le bulletin déjà ouvert reste lisible', async ({ page, context }) => {

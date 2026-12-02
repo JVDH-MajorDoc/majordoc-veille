@@ -138,7 +138,7 @@ Puis, **dans le conteneur** :
 cd /tmp && unzip -q majordoc.zip
 cp -r majordoc/. /opt/majordoc/
 cd /opt/majordoc
-rm -rf site board.html          # on repart d'un site propre
+rm -rf site                     # on repart d'un site propre
 ```
 
 Créer le fichier de configuration secrète :

@@ -24,7 +24,6 @@
     "demo": "node src/run.mjs --demo",
     "test-sources": "node src/run.mjs --dry-run",
     "preview": "node src/preview.mjs",
-    "autonome": "node src/run.mjs --inline",
     "flux": "node src/decouvrir.mjs",
     "diag": "node src/diagnostic.mjs",
     "diag-ia": "node src/diag-ia.mjs",

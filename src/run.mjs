@@ -6,7 +6,6 @@
 //   node src/run.mjs --dry-run --tri   idem, avec le tri (quelques centimes, rien n'est mémorisé)
 //   node src/run.mjs --synthese   rédige la synthèse hebdomadaire même hors lundi
 //   node src/run.mjs --demo       site d'exemple, hors ligne
-//   node src/run.mjs --inline     produit en plus board.html autonome
 //   node src/run.mjs --jours 7 --max 15 --out /chemin/du/site
 
 import { readFile, writeFile, unlink, stat, mkdir } from 'node:fs/promises';
@@ -52,7 +51,6 @@ function args() {
     tri: a.includes('--tri'),
     synthese: a.includes('--synthese'),
     demo: a.includes('--demo'),
-    inline: a.includes('--inline'),
     sansRecos: a.includes('--sans-recos'),
     oublier: a.includes('--oublier'),
     jours: Number(v('--jours')) || null,
@@ -245,7 +243,7 @@ async function main() {
       config, racine: RACINE,
     });
     const r = await construire({
-      racine: RACINE, digest: demo, sortie: o.sortie, inline: o.inline,
+      racine: RACINE, digest: demo, sortie: o.sortie,
       retentionAudio: config.voix?.retention_jours ?? 7,
     });
     console.log(`  Site de démonstration : ${r.site}`);
@@ -561,7 +559,7 @@ async function main() {
   });
 
   const r = await construire({
-    racine: RACINE, digest, sortie: o.sortie, inline: o.inline,
+    racine: RACINE, digest, sortie: o.sortie,
     conservation: config.jours_conservation ?? 0,
     retentionAudio: config.voix?.retention_jours ?? 7,
   });
@@ -569,7 +567,6 @@ async function main() {
     `${manquants ? ` · ${manquants} fiche${manquants > 1 ? 's' : ''} NON générée${manquants > 1 ? 's' : ''}` : ''}` +
     ` · ${usage.entree + usage.sortie} tokens · ${chrono()}`);
   console.log(`  Site à jour : ${r.site}  (${r.jours} journée${r.jours > 1 ? 's' : ''} en ligne)`);
-  if (r.inline) console.log(`  Fichier autonome : ${r.inline}`);
 
   // Une source qui se tait n'échoue pas : sans ce signal, l'exploitant
   // l'apprendrait des lectrices, devant une veille vide.

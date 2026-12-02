@@ -1,9 +1,8 @@
 // Notifications web push et installation sur l'écran d'accueil.
 //
-// L'abonnement est celui de l'ancienne version : même service worker (/sw.js),
-// même jeton (md.push), même point d'écriture (/api/push/abonnement). La v2
-// ajoute l'heure d'envoi et `version: 2`, qui fait annoncer le bulletin entier
-// et ouvrir la v2.
+// Service worker /sw.js, jeton md.push, point d'écriture /api/push/abonnement.
+// Les abonnements pris avec l'ancienne présentation restent valables : même
+// jeton, même service worker ; l'heure d'envoi et `version: 2` s'y ajoutent.
 
 const CLE = 'md.push';
 

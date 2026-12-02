@@ -57,7 +57,7 @@ export function depuisRequete(search) {
   return article ? { ecran: 'bulletin', date: jour, fiche: article } : { ecran: 'bulletin', date: jour };
 }
 
-/** Lien partageable : il passe aussi par l'ancienne version, qui le comprend. */
+/** Lien partageable : la racine du site, qui renvoie vers la bonne fiche. */
 export function lienPartage(base, date, id) {
   const u = new URL('../', base);
   u.search = new URLSearchParams({ jour: date, article: id }).toString();
