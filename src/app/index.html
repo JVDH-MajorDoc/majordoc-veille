@@ -13,6 +13,7 @@
 <link rel="apple-touch-icon" href="../assets/apple-touch-icon.png" />
 <meta name="apple-mobile-web-app-title" content="MajorDoc" />
 <meta name="mobile-web-app-capable" content="yes" />
+<link rel="manifest" href="manifest.webmanifest" />
 <link rel="preload" href="../assets/fonts/hanken-grotesk.woff2" as="font" type="font/woff2" crossorigin />
 <link rel="stylesheet" href="app.css" />
 <script>
@@ -39,6 +40,7 @@
     <a class="onglet" href="#/reglages" data-onglet="reglages"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>Réglages</a>
   </nav>
 </header>
+<p class="hors-ligne" id="hors-ligne" role="status" hidden></p>
 
 <main class="principal">
   <div class="vue" id="vue" tabindex="-1"><p class="chargement">Chargement du bulletin…</p></div>

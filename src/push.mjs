@@ -34,6 +34,19 @@ function abonnementValide(a) {
   } catch { return false; }
 }
 
+// L'heure d'envoi choisie, à la demi-heure, de 5 h à 22 h 30 (heure de Paris).
+// Sans heure : dès la parution, comme avant.
+const heureValide = (h) => h == null || (typeof h === 'string' && /^(0[5-9]|1\d|2[0-2]):(00|30)$/.test(h));
+
+/** « 07:45 » à Paris, quel que soit le fuseau du serveur. */
+export function heureParis(d = new Date()) {
+  return new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(d);
+}
+/** « 2026-12-02 » à Paris. */
+export function jourParis(d = new Date()) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+}
+
 const supprimer = (f) => unlink(f).catch((e) => { if (e.code !== 'ENOENT') throw e; });
 
 export async function traiterPush(req, res, racine) {
@@ -64,7 +77,8 @@ export async function traiterPush(req, res, racine) {
     try { contenu = JSON.parse(Buffer.concat(morceaux)); } catch { return fin(400); }
     if (!abonnementValide(contenu?.abonnement) || !Array.isArray(contenu.themes) ||
       contenu.themes.length < 1 || contenu.themes.length > 30 ||
-      !contenu.themes.every((t) => typeof t === 'string' && t.length > 0 && t.length <= 80)) return fin(400);
+      !contenu.themes.every((t) => typeof t === 'string' && t.length > 0 && t.length <= 80) ||
+      !heureValide(contenu.heure) || ![undefined, 1, 2].includes(contenu.version)) return fin(400);
     if (!await lireCles(racine)) return fin(503);
     const { endpoint, keys } = contenu.abonnement;
     await mkdir(dossier(racine), { recursive: true, mode: 0o700 });
@@ -73,7 +87,9 @@ export async function traiterPush(req, res, racine) {
       !noms.includes(path.basename(f))) return fin(429);
     const tmp = f + '.' + randomUUID() + '.tmp';
     await writeFile(tmp, JSON.stringify({ abonnement: { endpoint, keys: { auth: keys.auth, p256dh: keys.p256dh } },
-      themes: [...new Set(contenu.themes)] }), { mode: 0o600, flag: 'wx' });
+      themes: [...new Set(contenu.themes)],
+      ...(contenu.heure ? { heure: contenu.heure } : {}),
+      ...(contenu.version === 2 ? { version: 2 } : {}) }), { mode: 0o600, flag: 'wx' });
     await rename(tmp, f);
     return fin(204);
   } catch { return fin(500); }
@@ -85,7 +101,43 @@ export function articlesAPousser(articles, themes) {
     .sort((a, b) => b.pertinence - a.pertinence || (b.score ?? 0) - (a.score ?? 0));
 }
 
-export async function notifierPush({ racine, digest, log = console.log, envoyer = sendNotification }) {
+/**
+ * Ce que dit la notification. La v2 annonce le bulletin (« 3 à lire en
+ * priorité ») et ouvre la première priorité ; l'ancienne version, un article.
+ */
+export function messagePush(entree, digest, articles) {
+  const a = articles[0];
+  if (entree.version === 2) {
+    const [an, mois, jour] = digest.date.split('-').map(Number);
+    const date = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })
+      .format(new Date(Date.UTC(an, mois - 1, jour)));
+    const recos = digest.recos ?? [];
+    const organismes = [...new Set(recos.map((r) => r.organisme).filter(Boolean))].join(', ');
+    const resume = `${articles.length} à lire en priorité` +
+      (recos.length ? ` · ${recos.length} recommandation${recos.length > 1 ? 's' : ''}${organismes ? ' ' + organismes : ''}` : '');
+    return {
+      titre: 'Bulletin du ' + date,
+      texte: (resume + '\n' + String(a.titre_court || a.titre_fr || a.titre)).slice(0, 190),
+      jour: digest.date,
+      url: './v2/#/b/' + digest.date + '/f/' + encodeURIComponent(a.id),
+      tag: 'majordoc-' + digest.date,
+    };
+  }
+  return {
+    titre: 'MajorDoc · ' + a.theme,
+    texte: String(a.titre_fr || a.titre).slice(0, 190) + (articles.length > 1 ? ' (+' + (articles.length - 1) + ')' : ''),
+    jour: digest.date,
+    url: './?' + new URLSearchParams({ jour: digest.date, article: a.id }),
+    tag: 'majordoc-' + digest.date,
+  };
+}
+
+/**
+ * Envoie l'alerte du jour aux abonnements dont l'heure est venue. Appelée à la
+ * parution (run.mjs) puis toutes les quinze minutes (alertes-du-jour.mjs) :
+ * les marques « .sent » font qu'un abonnement n'est servi qu'une fois par jour.
+ */
+export async function notifierPush({ racine, digest, log = console.log, envoyer = sendNotification, maintenant = new Date() }) {
   if (!jourValide.test(digest.date)) return;
   try {
     const cles = await lireCles(racine);
@@ -100,20 +152,14 @@ export async function notifierPush({ racine, digest, log = console.log, envoyer 
       let entree;
       try { entree = JSON.parse(await readFile(f, 'utf8')); } catch { continue; }
       if (!abonnementValide(entree.abonnement) || !Array.isArray(entree.themes)) continue;
+      if (entree.heure && entree.heure > heureParis(maintenant)) continue;   // pas encore l'heure
       const articles = articlesAPousser(digest.articles, entree.themes);
       if (!articles.length) continue;
-      const a = articles[0];
       const marque = path.join(dossier(racine), digest.date + '.' + empreinte(entree.abonnement.endpoint) + '.sent');
       try { await (await open(marque, 'wx', 0o600)).close(); }
       catch (e) { if (e.code === 'EEXIST') continue; throw e; }
-      const url = './?' + new URLSearchParams({ jour: digest.date, article: a.id });
       try {
-        await envoyer(entree.abonnement, JSON.stringify({
-          titre: 'MajorDoc · ' + a.theme,
-          texte: String(a.titre_fr || a.titre).slice(0, 190) +
-            (articles.length > 1 ? ' (+' + (articles.length - 1) + ')' : ''),
-          url, tag: 'majordoc-' + digest.date,
-        }), { vapidDetails: cles, TTL: 43200, timeout: 5000, topic: 'majordoc-' + digest.date });
+        await envoyer(entree.abonnement, JSON.stringify(messagePush(entree, digest, articles)), { vapidDetails: cles, TTL: 43200, timeout: 5000, topic: 'majordoc-' + digest.date });
         log('  Alerte MajorDoc envoyée.');
       } catch (e) {
         if (e.statusCode === 404 || e.statusCode === 410) await supprimer(f);
